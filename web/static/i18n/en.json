@@ -1485,5 +1485,17 @@
 "DNS: недопустимое имя интерфейса «": "DNS: invalid interface name “",
 "Список интерфейсов недоступен": "Interface list is unavailable",
 "Выбрать интерфейсы": "Choose interfaces",
-"Адрес, где ядро принимает DNS-запросы. Нажмите ▾, чтобы отметить интерфейсы: ядро будет слушать на их текущих IPv4-адресах. Можно ввести адрес вручную — тогда выбор интерфейсов снимается. Чтобы слушать на всех, укажите 0.0.0.0:порт.": "The address where the core accepts DNS queries. Press ▾ to check interfaces: the core will listen on their current IPv4 addresses. You can type an address manually — the interface selection is then cleared. To listen on all, use 0.0.0.0:port."
+"Адрес, где ядро принимает DNS-запросы. Нажмите ▾, чтобы отметить интерфейсы: ядро будет слушать на их текущих IPv4-адресах. Можно ввести адрес вручную — тогда выбор интерфейсов снимается. Чтобы слушать на всех, укажите 0.0.0.0:порт.": "The address where the core accepts DNS queries. Press ▾ to check interfaces: the core will listen on their current IPv4 addresses. You can type an address manually — the interface selection is then cleared. To listen on all, use 0.0.0.0:port.",
+"Быстрый до сбоя": "Fastest until failure",
+"После запуска выбирается узел с наименьшей задержкой и используется, пока отвечает на проверку. Если он перестал работать, панель переключает на самый быстрый из рабочих. Обратно на прежний узел сама не возвращается. «direct» берётся, только когда не отвечает ни один узел.": "After start the node with the lowest latency is chosen and used while it passes the check. If it stops working, the panel switches to the fastest working one. It does not switch back on its own. “direct” is used only when no node responds.",
+"Берёт узел с наименьшей задержкой и держит его, пока он работает; при сбое переходит на самый быстрый из рабочих.": "Takes the node with the lowest latency and keeps it while it works; on failure moves to the fastest working one.",
+"Как часто проверять текущий узел. Переключение происходит после двух неудачных проверок подряд.": "How often to check the current node. Switching happens after two failed checks in a row.",
+"[panel] группа": "[panel] group",
+": ни один узел не отвечает, повторяю проверку": ": no node responds, retrying",
+": не удалось переключить на": ": failed to switch to",
+"самый быстрый после запуска": "fastest after start",
+"не отвечает": "does not respond",
+": выбран узел": ": selected node",
+"мс) —": "ms) —",
+"»: без Clash API автоматическое переключение не работает": "”: automatic switching does not work without the Clash API"
 }

@@ -221,7 +221,7 @@ type AWG struct {
 // Group — группа узлов.
 type Group struct {
 	Name                         string   `json:"name"`
-	Type                         string   `json:"type"` // selector | urltest | urltest_stable | fallback | loadbalance
+	Type                         string   `json:"type"` // selector | urltest | urltest_stable | fallback | failover | loadbalance
 	Members                      []string `json:"members"`
 	Default                      string   `json:"default,omitempty"` // исходный участник selector
 	URL                          string   `json:"url,omitempty"`
@@ -540,6 +540,9 @@ func (s *Settings) Normalize() {
 		if g.Type != "selector" {
 			if g.URL == "" {
 				g.URL = "https://www.gstatic.com/generate_204"
+			}
+			if g.Interval == 0 && g.Type == "failover" {
+				g.Interval = 30 // проверяется только текущий узел, поэтому можно часто
 			}
 			if g.Interval == 0 {
 				g.Interval = 180

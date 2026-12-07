@@ -440,6 +440,13 @@ func sbOutbounds(s *model.Settings, p *plan) ([]any, []any) {
 		}
 		o := NewO().Set("tag", g.Name)
 		switch g.Type {
+		case "failover":
+			// выбирает панель через Clash API (см. supervisor/failover.go)
+			o.Set("type", "selector").Set("outbounds", members)
+			o.Opt("interrupt_exist_connections", g.InterruptExistingConnections)
+			if s.General.Controller == "" {
+				p.warn("группа «%s»: без Clash API автоматическое переключение не работает", g.Name)
+			}
 		case "selector":
 			o.Set("type", "selector").Set("outbounds", members)
 			for _, member := range members {
