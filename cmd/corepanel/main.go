@@ -88,6 +88,31 @@ func run(args []string) {
 		pnl.Listen = *listen
 	}
 
+	// первая установка: DNS слушает в локальной сети роутера (интерфейсы потом меняются в разделе «DNS»)
+	if st.Fresh() && (info.OS == platform.OpenWrt || info.OS == platform.Keenetic) {
+		set := st.Get()
+		set.DNS.ListenIfaces = []string{info.LANIface}
+		if err := st.Set(set); err != nil {
+			fatal(err)
+		}
+	}
+
+	// уже установленная панель: один раз подбираем интерфейс по адресу, вписанному вручную
+	if !st.PanelInfo().DNSIfacesDone && (info.OS == platform.OpenWrt || info.OS == platform.Keenetic) {
+		set := st.Get()
+		changed, done := supervisor.PickDNSIfaces(set, info.LANIface)
+		var err error
+		if changed {
+			err = st.Set(set)
+		}
+		if err == nil && done {
+			err = st.SetDNSIfacesDone()
+		}
+		if err != nil { // не повод не запускать панель
+			fmt.Fprintln(os.Stderr, "не удалось подобрать интерфейсы DNS:", err)
+		}
+	}
+
 	inst := installer.New(info)
 	sup := supervisor.New(info, inst, st.Get)
 	srv := server.New(version, info, st, sup, inst)

@@ -14,7 +14,7 @@ export function normalize(s) {
   for (const k of ['nodes', 'subscriptions', 'groups', 'rule_sets', 'rules', 'ifaces']) arr(s, k);
   s.subscriptions = s.subscriptions.filter((sub) => sub && typeof sub === 'object' && !Array.isArray(sub));
   for (const sub of s.subscriptions) arr(sub, 'nodes');
-  arr(s.dns, 'rules'); arr(s.dns, 'hosts'); arr(s.tun, 'exclude_cidr'); arr(s.download, 'mirrors');
+  arr(s.dns, 'rules'); arr(s.dns, 'hosts'); arr(s.dns, 'listen_ifaces'); arr(s.tun, 'exclude_cidr'); arr(s.download, 'mirrors');
   if (s.download.mirror) { // старое поле «одно зеркало» переезжает в список
     const m = String(s.download.mirror).trim();
     if (m && !s.download.mirrors.some((x) => x.toLowerCase() === m.toLowerCase())) s.download.mirrors.unshift(m);
@@ -116,7 +116,7 @@ export function renameRef(oldN, newN) {
 // Перехват DNS брандмауэром не работает при слушателе на 127.0.0.1: переносим его на адрес роутера в LAN.
 export async function fixDnsListen() {
   const s = S.settings;
-  if (!s || !s.firewall.dns_redirect || !s.dns.enabled) return false;
+  if (!s || !s.firewall.dns_redirect || !s.dns.enabled || (s.dns.listen_ifaces || []).length) return false;
   const cur = String(s.dns.listen || '');
   if (cur && !/^(127\.|localhost|\[?::1)/.test(cur)) return false;
   const lan = s.firewall.lan_ifaces[0] || (S.system && S.system.platform && S.system.platform.lan_iface) || 'br-lan';

@@ -19,6 +19,15 @@ type Store struct {
 	mu  sync.RWMutex
 	set *model.Settings
 	pnl *Panel
+	// fresh — файла настроек ещё нет (первая установка).
+	fresh bool
+}
+
+// Fresh сообщает, что это первая установка: настройки ещё не сохранялись.
+func (st *Store) Fresh() bool {
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	return st.fresh
 }
 
 // Panel — параметры самой панели (не ядра).
@@ -27,6 +36,8 @@ type Panel struct {
 	Listen      string `json:"listen"`
 	AuthEnabled bool   `json:"auth_enabled"`
 	Epoch       string `json:"epoch"` // меняется при включении/выключении входа и обнуляет все сессии
+	// DNSIfacesDone — интерфейсы DNS уже подобраны; повторно не подбираем, чтобы не отменять выбор пользователя.
+	DNSIfacesDone bool `json:"dns_ifaces_done,omitempty"`
 }
 
 // Open читает настройки из каталога dir (создаёт при отсутствии).
@@ -42,6 +53,8 @@ func Open(dir string) (*Store, error) {
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
+	} else {
+		st.fresh = true
 	}
 	set.Normalize()
 	st.set = set
@@ -90,7 +103,7 @@ func (st *Store) Set(s *model.Settings) error {
 	if err := writeFile(path, b); err != nil {
 		return err
 	}
-	st.set = s
+	st.set, st.fresh = s, false
 	return nil
 }
 
@@ -153,6 +166,22 @@ func (st *Store) SetListen(addr string) error {
 	}
 	np := *st.pnl
 	np.Listen = addr
+	if err := st.savePanelLocked(&np); err != nil {
+		return err
+	}
+	st.pnl = &np
+	return nil
+}
+
+// SetDNSIfacesDone отмечает, что интерфейсы DNS подобраны.
+func (st *Store) SetDNSIfacesDone() error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.pnl == nil {
+		return errors.New("панель не инициализирована")
+	}
+	np := *st.pnl
+	np.DNSIfacesDone = true
 	if err := st.savePanelLocked(&np); err != nil {
 		return err
 	}

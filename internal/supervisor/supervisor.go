@@ -229,12 +229,9 @@ func Render(set *model.Settings) (*gen.Result, error) {
 		notes = append(notes, "auto_redirect отключён автоматически: в ядре нет модуля nfqueue (установите kmod-nft-queue, чтобы использовать его)")
 	}
 	if set.DNS.Enabled {
-		if host, port, stale := staleDNSListen(set.DNS.Listen); stale {
-			cp := *set
-			cp.DNS.Listen = net.JoinHostPort("0.0.0.0", port)
-			set = &cp
-			notes = append(notes, fmt.Sprintf("DNS-слушатель %s:%s не принадлежит ни одному интерфейсу роутера (адрес сменили?) — слушаю на 0.0.0.0:%s; укажите актуальный адрес в разделе «DNS»", host, port, port))
-		}
+		cp := *set
+		notes = append(notes, resolveDNSListen(&cp)...)
+		set = &cp
 	}
 	res, err := gen.Singbox(set)
 	if err == nil {

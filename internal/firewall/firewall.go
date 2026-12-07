@@ -67,7 +67,7 @@ func FromSettings(s *model.Settings, backend string) (*Spec, error) {
 		if p == 0 {
 			return nil, fmt.Errorf("для перехвата DNS задайте адрес DNS-слушателя вида 0.0.0.0:1053")
 		}
-		if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+		if ip := net.ParseIP(h); len(s.DNS.ListenIfaces) == 0 && ip != nil && ip.IsLoopback() {
 			return nil, fmt.Errorf("для перехвата DNS ядро должно слушать не на 127.0.0.1, а на 0.0.0.0:%d", p)
 		}
 		sp.DNSPort = p

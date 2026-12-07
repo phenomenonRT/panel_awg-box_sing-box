@@ -100,17 +100,22 @@ type Tun struct {
 }
 
 type DNS struct {
-	Enabled      bool   `json:"enabled"`
-	Listen       string `json:"listen"` // адрес, на котором ядро слушает DNS (для dnsmasq/редиректа)
-	Mode         string `json:"mode"`   // normal | fakeip
-	Remote       string `json:"remote"` // https://1.1.1.1/dns-query
-	RemoteDetour string `json:"remote_detour"`
-	Local        string `json:"local"`        // 77.88.8.8
-	LocalDetour  string `json:"local_detour"` // выход для Local DNS; пусто — напрямую
-	Bootstrap    string `json:"bootstrap"`    // IP для разрешения имён DoH/DoT серверов
-	FakeIPRange  string `json:"fakeip_range"`
-	Final        string `json:"final"` // remote | local
-	Rules        []Rule `json:"rules,omitempty"`
+	Enabled bool   `json:"enabled"`
+	Listen  string `json:"listen"` // адрес, на котором ядро слушает DNS (для dnsmasq/редиректа)
+	// ListenIfaces — интерфейсы, на адресах которых слушать DNS. Если заданы, из Listen берётся только порт,
+	// а IP определяется при каждой сборке конфига (смена LAN-адреса не требует правки настроек).
+	ListenIfaces []string `json:"listen_ifaces,omitempty"`
+	// ListenAddrs — вычисленные адреса host:port для генератора; на диск не сохраняется.
+	ListenAddrs  []string `json:"-"`
+	Mode         string   `json:"mode"`   // normal | fakeip
+	Remote       string   `json:"remote"` // https://1.1.1.1/dns-query
+	RemoteDetour string   `json:"remote_detour"`
+	Local        string   `json:"local"`        // 77.88.8.8
+	LocalDetour  string   `json:"local_detour"` // выход для Local DNS; пусто — напрямую
+	Bootstrap    string   `json:"bootstrap"`    // IP для разрешения имён DoH/DoT серверов
+	FakeIPRange  string   `json:"fakeip_range"`
+	Final        string   `json:"final"` // remote | local
+	Rules        []Rule   `json:"rules,omitempty"`
 	// Hosts — локальные домены: имя → IP-адреса, которые ядро отдаёт само, не обращаясь к DNS-серверам.
 	Hosts []LocalDomain `json:"hosts,omitempty"`
 }
@@ -838,8 +843,13 @@ func (s *Settings) Validate() []Issue {
 		h, _, err := net.SplitHostPort(s.DNS.Listen)
 		if err != nil {
 			add("error", "DNS: адрес слушателя должен быть вида 192.168.1.1:1053 или 0.0.0.0:1053")
-		} else if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+		} else if ip := net.ParseIP(h); len(s.DNS.ListenIfaces) == 0 && ip != nil && ip.IsLoopback() {
 			add("error", "для перехвата DNS брандмауэром DNS-слушатель не может быть на %s: укажите адрес роутера в локальной сети (например 192.168.1.1:1053) или 0.0.0.0:1053 в разделе «DNS»", h)
+		}
+	}
+	for _, name := range s.DNS.ListenIfaces {
+		if !ifaceNameRe.MatchString(name) {
+			add("error", "DNS: недопустимое имя интерфейса «%s»", name)
 		}
 	}
 	if s.Firewall.Mode == "redirect" && s.Inbounds.RedirPort == 0 {
