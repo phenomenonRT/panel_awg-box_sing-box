@@ -457,7 +457,7 @@ func sbOutbounds(s *model.Settings, p *plan) ([]any, []any) {
 		}
 		o := NewO().Set("tag", g.Name)
 		switch g.Type {
-		case "failover":
+		case "failover", "failover_reserve":
 			// выбирает панель через Clash API (см. supervisor/failover.go)
 			o.Set("type", "selector").Set("outbounds", members)
 			o.Opt("interrupt_exist_connections", g.InterruptExistingConnections)

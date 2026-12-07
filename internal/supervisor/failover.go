@@ -4,6 +4,9 @@ package supervisor
 // за самым быстрым узлом, либо после сбоя берёт первый живой по порядку. Поэтому в конфиге это
 // selector, а выбирает панель через Clash API: после запуска — узел с наименьшей задержкой, держит его,
 // пока он отвечает, при сбое переходит на самый быстрый из отвечающих.
+//
+// «Быстрый без возврата» (failover_reserve) вдобавок откладывает упавшие узлы в резерв: даже поднявшись,
+// они выбираются, только когда не отвечает ни один из остальных. Резерв живёт до перезапуска ядра.
 
 import (
 	"bytes"
@@ -29,8 +32,9 @@ const failoverRetry = 5 * time.Second
 const failoverParallel = 4
 
 type failoverState struct {
-	picked  bool // первый выбор после запуска ядра сделан
-	allDown bool // о недоступности всех узлов уже написано в журнал
+	picked  bool            // первый выбор после запуска ядра сделан
+	allDown bool            // о недоступности всех узлов уже написано в журнал
+	reserve map[string]bool // упавшие во время работы (только failover_reserve)
 	next    time.Time
 }
 
@@ -58,7 +62,7 @@ func (s *Supervisor) watchFailover(done <-chan struct{}) {
 			continue
 		}
 		for _, g := range set.Groups {
-			if g.Type != "failover" {
+			if g.Type != "failover" && g.Type != "failover_reserve" {
 				continue
 			}
 			st := states[g.Name]
@@ -99,17 +103,25 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		timeout = model.DelayTimeoutDefault
 	}
 
-	if st.picked && group.Now != "" {
+	// на «direct» не задерживаемся: он отвечает всегда, а нужен только пока лежат все узлы
+	if st.picked && group.Now != "" && group.Now != "direct" {
 		// одна потерянная проверка — ещё не сбой
 		for range 2 {
 			if _, err := clashDelay(ctx, set, group.Now, testURL, timeout); err == nil {
+				delete(st.reserve, group.Now)
 				st.allDown = false
 				return interval
 			}
 		}
+		if g.Type == "failover_reserve" && ctx.Err() == nil {
+			if st.reserve == nil {
+				st.reserve = map[string]bool{}
+			}
+			st.reserve[group.Now] = true
+		}
 	}
 
-	best, delay := fastestMember(ctx, set, group.All, testURL, timeout)
+	best, delay, fromReserve := pickMember(ctx, set, group.All, group.Now, st.reserve, testURL, timeout)
 	if ctx.Err() != nil {
 		return interval
 	}
@@ -126,31 +138,61 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 			return failoverRetry
 		}
 		why := "самый быстрый после запуска"
-		if st.picked {
+		switch {
+		case fromReserve:
+			why = "других рабочих нет, взят из резерва"
+		case st.picked && group.Now == "direct":
+			why = "узел снова отвечает"
+		case st.picked:
 			why = "узел " + group.Now + " не отвечает"
 		}
 		s.Logs.Add(fmt.Sprintf("[panel] группа %s: выбран узел %s (%d мс) — %s", g.Name, best, delay, why))
 	}
+	delete(st.reserve, best)
 	st.picked, st.allDown = true, false
 	return interval
 }
 
-// fastestMember — отвечающий участник с наименьшей задержкой. «direct» всегда быстрее VPN, поэтому
-// участвует только как последний запасной вариант.
+// pickMember выбирает узел по очереди: сначала из не падавших, затем из резерва, затем текущий
+// (вдруг поднялся) и только потом «direct» — он всегда быстрее VPN и годится лишь как запасной.
+func pickMember(ctx context.Context, set *model.Settings, members []string, now string, reserve map[string]bool, testURL string, timeout int) (name string, delay int, fromReserve bool) {
+	var fresh, held, current []string
+	direct := false
+	for _, m := range members {
+		switch {
+		case m == "direct":
+			direct = true
+		case !reserve[m]:
+			fresh = append(fresh, m)
+		case m != now:
+			held = append(held, m)
+		default:
+			current = append(current, m)
+		}
+	}
+	for i, tier := range [][]string{fresh, held, current} {
+		if best, d := fastestMember(ctx, set, tier, testURL, timeout); best != "" {
+			return best, d, i > 0
+		}
+	}
+	if direct {
+		if d, err := clashDelay(ctx, set, "direct", testURL, timeout); err == nil {
+			return "direct", d, false
+		}
+	}
+	return "", 0, false
+}
+
+// fastestMember — отвечающий участник с наименьшей задержкой.
 func fastestMember(ctx context.Context, set *model.Settings, members []string, testURL string, timeout int) (string, int) {
 	var (
 		mu        sync.Mutex
 		wg        sync.WaitGroup
 		best      string
 		bestDelay int
-		hasDirect bool
 	)
 	slots := make(chan struct{}, failoverParallel)
 	for _, m := range members {
-		if m == "direct" {
-			hasDirect = true
-			continue
-		}
 		wg.Add(1)
 		slots <- struct{}{}
 		go func() {
@@ -167,11 +209,6 @@ func fastestMember(ctx context.Context, set *model.Settings, members []string, t
 		}()
 	}
 	wg.Wait()
-	if best == "" && hasDirect {
-		if d, err := clashDelay(ctx, set, "direct", testURL, timeout); err == nil {
-			return "direct", d
-		}
-	}
 	return best, bestDelay
 }
 
