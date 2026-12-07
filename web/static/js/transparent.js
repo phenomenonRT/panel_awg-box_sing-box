@@ -26,7 +26,7 @@ export function transparentNote() {
         if (a) ip = a;
       } catch (e) { /* возьмём 0.0.0.0 */ }
       const port = String(s.dns.listen || '').split(':').pop() || '1053';
-      if (/^(127\.|localhost|\[?::1)/.test(String(s.dns.listen || '')) || !s.dns.listen) s.dns.listen = (ip || '0.0.0.0') + ':' + port;
+      if (!(s.dns.listen_ifaces || []).length && (/^(127\.|localhost|\[?::1)/.test(String(s.dns.listen || '')) || !s.dns.listen)) s.dns.listen = (ip || '0.0.0.0') + ':' + port;
       const r = await st.save(true);
       if (r.applied) el.remove();
       toast(r.applied ? 'Прозрачный прокси включён и применён' : 'Сохранено, но не применено: исправьте ошибки', r.applied ? 'ok' : 'err');

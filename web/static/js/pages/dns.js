@@ -3,12 +3,27 @@ import { ruleEditor } from '../rules.js';
 import { dnsPick } from '../dnspick.js';
 import { hostsCard } from '../hosts.js';
 import * as st from '../state.js';
+import { get } from '../api.js';
 
 const S = st.S;
 export default async function (root) {
   const d = S.settings.dns;
   const ed = ruleEditor({ rules: d.rules, dns: true, outs: [['remote', 'remote — основной (через прокси)'], ['local', 'local — локальный/провайдера'], ['block', 'block — не отвечать']], defaultOut: 'local' });
   const body = h('div');
+  let ifs = [];
+  try { ifs = (await get('api/interfaces')) || []; } catch (e) { /* список необязателен */ }
+  const ifBox = h('div');
+  function drawIfs() {
+    const sel0 = d.listen_ifaces || [];
+    const known = new Set(ifs.map((i) => i.name));
+    const all = [...ifs, ...sel0.filter((n) => !known.has(n)).map((n) => ({ name: n, up: false, addrs: [], missing: true }))];
+    clear(ifBox).append(h('div', { class: 'chips' }, all.map((i) => {
+      const on = sel0.includes(i.name);
+      return h('label', { class: 'chip' + (on ? ' on' : '') }, h('input', { type: 'checkbox', checked: on, style: 'accent-color:var(--accent)', onchange: (e) => {
+        d.listen_ifaces = e.target.checked ? [...sel0, i.name] : sel0.filter((x) => x !== i.name); st.touch(); draw();
+      } }), i.name, h('small', i.missing ? 'нет в системе' : ((i.addrs || []).map((a) => String(a).split('/')[0]).find((a) => a.includes('.')) || 'нет IPv4')));
+    })));
+  }
   function draw() {
     if (!d.enabled) { clear(body).append(note('', 'DNS ядра выключен: клиентские DNS-запросы ядро не перехватывает и идут по обычным правилам. Сами имена (проверка задержки, наборы правил) ядро разрешает напрямую через адрес «Bootstrap»; включите DNS ядра, если нужны доменные правила, DoH/DoT и проведение DNS через VPN («Remote через», «Local через»). Запросы клиентов при выключенном DNS идут по обычным правилам — то есть в VPN, если он выбран по умолчанию (Final).')); return; }
     const via = d.remote_detour || S.settings.final;
@@ -23,7 +38,7 @@ export default async function (root) {
       clear(flow).append(
         h('div', { class: 'small mute', style: 'margin-bottom:4px' }, 'Как это работает сейчас'),
         h('ol', { class: 'dnsflow-l' },
-          h('li', 'Устройство спрашивает адрес сайта → ядро принимает запрос на ', h('code', d.listen || '—')),
+          h('li', 'Устройство спрашивает адрес сайта → ядро принимает запрос на ', h('code', (d.listen_ifaces || []).length ? d.listen_ifaces.join(', ') + ', порт ' + String(d.listen || '').split(':').pop() : d.listen || '—')),
           nRules ? h('li', 'Если домен подходит под одно из ', h('b', nRules + ' DNS-правил'), ' — ответит тот сервер, который указан в правиле (local, remote или блок).') : null,
           h('li', 'Остальные домены → ', h('b', fin), ': ', h('code', (fin === 'remote' ? d.remote : d.local) || '—'), ', ходит ', fin === 'remote' ? way(via) : way(d.local_detour)),
           fin === 'remote' ? h('li', 'Сервер ', h('b', 'local'), ' (для правил и доменов, которые вы отправили на него): ', h('code', d.local || '—'), ', ходит ', way(d.local_detour)) : h('li', 'Сервер ', h('b', 'remote'), ' (для правил): ', h('code', d.remote || '—'), ', ходит ', way(via)),
@@ -33,6 +48,7 @@ export default async function (root) {
     clear(body).append(
       enc && (via === 'direct' || !via) ? note('warn', 'Remote DNS (' + d.remote + ') сейчас ходит напрямую, мимо VPN: «Remote через» не задано, а Final = direct. DoH/DoT провайдеры в России нередко замедляют или режут — запросы будут идти секундами, а проверка узлов может не проходить. Выберите в «Remote через» вашу группу или назначьте её основной (Final).') : null,
       flow,
+      field('Интерфейсы DNS', ifBox, 'Ядро принимает DNS-запросы на текущих IPv4-адресах отмеченных интерфейсов; из поля «Слушать на» берётся только порт. Если ничего не отмечено, используется адрес из поля как есть.'),
       fgrid(
         field('Слушать на', txt(d, 'listen', { ph: '127.0.0.1:1053' }), 'Адрес, где ядро принимает DNS-запросы. Чтобы перехватывать DNS из сети (dns_redirect) или подставить в dnsmasq для всей LAN, нужен 0.0.0.0:порт.'),
         field('Режим', sel(d, 'mode', [['normal', 'normal — обычный'], ['fakeip', 'fakeip — поддельные адреса']], { onchange: draw }), 'fakeip мгновенно отвечает адресом из служебной подсети и узнаёт домен при соединении. Ускоряет работу, но ломает приложения, которые хранят IP, и некоторые игры.'),
@@ -51,6 +67,7 @@ export default async function (root) {
       h('p', { class: 'small mute' }, 'Позволяют отправить, например, домены .ru на local, а рекламу — заблокировать. Порядок важен: сверху вниз; всё, что не подошло, отвечает «DNS по умолчанию».'),
       h('div', { class: 'row', style: 'margin-bottom:10px' }, h('button', { class: 'btn primary', onclick: () => ed.add('geosite', 'local') }, '+ Добавить правило')),
       ed.el);
+    drawIfs();
     drawFlow();
     body.oninput = body.onchange = () => drawFlow();
   }

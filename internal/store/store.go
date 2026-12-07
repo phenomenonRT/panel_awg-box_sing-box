@@ -19,6 +19,15 @@ type Store struct {
 	mu  sync.RWMutex
 	set *model.Settings
 	pnl *Panel
+	// fresh — файла настроек ещё нет (первая установка).
+	fresh bool
+}
+
+// Fresh сообщает, что это первая установка: настройки ещё не сохранялись.
+func (st *Store) Fresh() bool {
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	return st.fresh
 }
 
 // Panel — параметры самой панели (не ядра).
@@ -42,6 +51,8 @@ func Open(dir string) (*Store, error) {
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
+	} else {
+		st.fresh = true
 	}
 	set.Normalize()
 	st.set = set
@@ -90,7 +101,7 @@ func (st *Store) Set(s *model.Settings) error {
 	if err := writeFile(path, b); err != nil {
 		return err
 	}
-	st.set = s
+	st.set, st.fresh = s, false
 	return nil
 }
 

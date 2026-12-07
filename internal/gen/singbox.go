@@ -319,6 +319,32 @@ func toInts(v []string) []int {
 
 // ---------- входящие ----------
 
+// dnsListenAddrs — адреса DNS-слушателей: вычисленные по интерфейсам или один из настроек.
+func dnsListenAddrs(s *model.Settings) []string {
+	if !s.DNS.Enabled {
+		return nil
+	}
+	list := s.DNS.ListenAddrs
+	if len(list) == 0 {
+		list = []string{s.DNS.Listen}
+	}
+	var out []string
+	for _, a := range list {
+		if _, port := hostPort(a); port > 0 {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// dnsInTag — тег DNS-входящего; первый сохраняет прежнее имя «dns-in».
+func dnsInTag(i int) string {
+	if i == 0 {
+		return "dns-in"
+	}
+	return fmt.Sprintf("dns-in-%d", i+1)
+}
+
 func sbInbounds(s *model.Settings) []any {
 	var in []any
 	l := listen(s)
@@ -331,11 +357,9 @@ func sbInbounds(s *model.Settings) []any {
 	if s.Firewall.Mode == "tproxy" && s.Inbounds.TProxyPort > 0 {
 		in = append(in, NewO().Set("type", "tproxy").Set("tag", "tproxy-in").Set("listen", "0.0.0.0").Set("listen_port", s.Inbounds.TProxyPort))
 	}
-	if s.DNS.Enabled && s.DNS.Listen != "" {
-		h, port := hostPort(s.DNS.Listen)
-		if port > 0 {
-			in = append(in, NewO().Set("type", "direct").Set("tag", "dns-in").Set("listen", h).Set("listen_port", port))
-		}
+	for i, a := range dnsListenAddrs(s) {
+		h, port := hostPort(a)
+		in = append(in, NewO().Set("type", "direct").Set("tag", dnsInTag(i)).Set("listen", h).Set("listen_port", port))
 	}
 	if s.Tun.Enabled {
 		t := NewO().Set("type", "tun").Set("tag", "tun-in").
@@ -664,10 +688,12 @@ func sbRoute(s *model.Settings, p *plan) *O {
 	r := NewO()
 	var rules []any
 
-	if s.DNS.Enabled && s.DNS.Listen != "" {
-		if _, port := hostPort(s.DNS.Listen); port > 0 {
-			rules = append(rules, NewO().Set("inbound", []string{"dns-in"}).Set("action", "hijack-dns"))
+	if addrs := dnsListenAddrs(s); len(addrs) > 0 {
+		tags := make([]string, len(addrs))
+		for i := range addrs {
+			tags[i] = dnsInTag(i)
 		}
+		rules = append(rules, NewO().Set("inbound", tags).Set("action", "hijack-dns"))
 	}
 	if s.General.Sniff {
 		rules = append(rules, NewO().Set("action", "sniff"))
