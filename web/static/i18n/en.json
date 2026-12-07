@@ -327,7 +327,6 @@
 "Адрес сохранён. Откройте панель по новому адресу.": "The address is saved. Open the panel at the new address.",
 "Адрес списка (URL)": "List address (URL)",
 "Адрес этого клиента внутри VPN, через запятую.": "This client's address inside the VPN, comma-separated.",
-"Адрес, где ядро принимает DNS-запросы. Чтобы перехватывать DNS из сети (dns_redirect) или подставить в dnsmasq для всей LAN, нужен 0.0.0.0:порт.": "The address where the core accepts DNS queries. To intercept DNS from the network (dns_redirect) or use it in dnsmasq for the whole LAN, 0.0.0.0:port is needed.",
 "Адреса": "Addresses",
 "Адреса 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8 и другие локальные. Значения не нужны.": "Addresses 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8 and other local ones. No values needed.",
 "Адреса интерфейса": "Interface addresses",
@@ -1475,8 +1474,6 @@
 "Сначала выберите, куда направлять трафик набора": "First choose where to route this set's traffic",
 "Включить правило набора": "Enable the rule for set",
 "· добавлен": "· added",
-"Интерфейсы DNS": "DNS interfaces",
-"Ядро принимает DNS-запросы на текущих IPv4-адресах отмеченных интерфейсов; из поля «Слушать на» берётся только порт. Если ничего не отмечено, используется адрес из поля как есть.": "The core accepts DNS queries on the current IPv4 addresses of the checked interfaces; only the port is taken from the “Listen on” field. If nothing is checked, the address in the field is used as is.",
 ", порт": ", port",
 "нет IPv4": "no IPv4",
 "перехват DNS включён для всех интерфейсов — DNS слушает на 0.0.0.0:": "DNS interception is enabled for all interfaces — DNS listens on 0.0.0.0:",
@@ -1486,6 +1483,7 @@
 "нет на роутере — DNS слушает на адресе локальной сети:": "is not on the router — DNS listens on the LAN address:",
 "DNS не слушает на интерфейсах без IPv4-адреса:": "DNS does not listen on interfaces without an IPv4 address:",
 "DNS: недопустимое имя интерфейса «": "DNS: invalid interface name “",
-"не выбраны (адрес из поля «Слушать на»)": "none selected (address from “Listen on”)",
-"Список интерфейсов недоступен": "Interface list is unavailable"
+"Список интерфейсов недоступен": "Interface list is unavailable",
+"Выбрать интерфейсы": "Choose interfaces",
+"Адрес, где ядро принимает DNS-запросы. Нажмите ▾, чтобы отметить интерфейсы: ядро будет слушать на их текущих IPv4-адресах. Можно ввести адрес вручную — тогда выбор интерфейсов снимается. Чтобы слушать на всех, укажите 0.0.0.0:порт.": "The address where the core accepts DNS queries. Press ▾ to check interfaces: the core will listen on their current IPv4 addresses. You can type an address manually — the interface selection is then cleared. To listen on all, use 0.0.0.0:port."
 }

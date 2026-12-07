@@ -440,8 +440,9 @@ table.rsets td select{min-width:190px;max-width:320px}
 table.rsets td .durbox select{min-width:0;max-width:none}
 table.rsets td.ivl{min-width:150px}
 table.rsets td.ivl .durbox input{min-width:60px}
-.if-picker{position:relative;max-width:420px}
-.if-picker>summary{list-style:none;width:100%;justify-content:space-between;white-space:normal;text-align:left}
+.if-combo{position:relative;display:flex;gap:6px}
+.if-combo>input{flex:1;min-width:0}
+.if-picker>summary{list-style:none;height:100%}
 .if-picker>summary::-webkit-details-marker{display:none}
 .if-menu{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;max-height:min(320px,60vh);overflow:auto;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
 .if-item{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--r);cursor:pointer}
