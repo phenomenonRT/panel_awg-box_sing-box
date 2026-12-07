@@ -28,7 +28,8 @@ type Settings struct {
 	General       General        `json:"general"`
 	Inbounds      Inbounds       `json:"inbounds"`
 	Tun           Tun            `json:"tun"`
-	Ifaces        []Iface        `json:"ifaces"` // свои TUN-интерфейсы: весь трафик в них идёт в выбранный выход
+	Proxies       []ProxyServer  `json:"proxies,omitempty"` // дополнительные SOCKS/HTTP прокси на роутере
+	Ifaces        []Iface        `json:"ifaces"`            // свои TUN-интерфейсы: весь трафик в них идёт в выбранный выход
 	DNS           DNS            `json:"dns"`
 	Nodes         []Node         `json:"nodes"`
 	Subscriptions []Subscription `json:"subscriptions"`
@@ -64,6 +65,20 @@ type General struct {
 	// MemLimitMB — «сколько памяти можно ядру», МБ: ядро запускается с GOMEMLIMIT, и сборщик мусора
 	// старается держать потребление ниже предела. 0 — без ограничения. В конфиг sing-box не попадает.
 	MemLimitMB int `json:"mem_limit_mb,omitempty"`
+	// ShowProxies — показывать раздел «Прокси» в боковом меню.
+	ShowProxies bool `json:"show_proxies,omitempty"`
+}
+
+// ProxyServer — прокси-сервер, который ядро поднимает для клиентов.
+type ProxyServer struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"` // mixed | socks | http
+	Port     int    `json:"port"`
+	LAN      bool   `json:"lan"` // слушать на 0.0.0.0, иначе только 127.0.0.1
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	Outbound string `json:"outbound,omitempty"` // пусто — по общим правилам
+	Disabled bool   `json:"disabled,omitempty"`
 }
 
 type Inbounds struct {
@@ -827,6 +842,7 @@ func (s *Settings) Validate() []Issue {
 			add("error", "порт %s вне диапазона", p.n)
 		}
 	}
+	s.validateProxies(add)
 	if s.Tun.Enabled {
 		if _, _, err := net.ParseCIDR(s.Tun.Address); err != nil {
 			add("error", "TUN: адрес должен быть в формате CIDR, например 172.19.0.1/30")

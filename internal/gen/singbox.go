@@ -345,11 +345,28 @@ func dnsInTag(i int) string {
 	return fmt.Sprintf("dns-in-%d", i+1)
 }
 
+// proxyTag — тег входящего дополнительного прокси по его месту в списке.
+func proxyTag(i int) string { return fmt.Sprintf("proxy-in-%d", i+1) }
+
 func sbInbounds(s *model.Settings) []any {
 	var in []any
 	l := listen(s)
 	if s.Inbounds.MixedPort > 0 {
 		in = append(in, NewO().Set("type", "mixed").Set("tag", "mixed-in").Set("listen", l).Set("listen_port", s.Inbounds.MixedPort))
+	}
+	for i, p := range s.Proxies {
+		if p.Disabled || p.Port <= 0 {
+			continue
+		}
+		addr := "127.0.0.1"
+		if p.LAN {
+			addr = "0.0.0.0"
+		}
+		o := NewO().Set("type", p.Type).Set("tag", proxyTag(i)).Set("listen", addr).Set("listen_port", p.Port)
+		if p.Username != "" && p.Password != "" {
+			o.Set("users", []any{NewO().Set("username", p.Username).Set("password", p.Password)})
+		}
+		in = append(in, o)
 	}
 	if s.Firewall.Mode == "redirect" && s.Inbounds.RedirPort > 0 {
 		in = append(in, NewO().Set("type", "redirect").Set("tag", "redirect-in").Set("listen", "0.0.0.0").Set("listen_port", s.Inbounds.RedirPort))
@@ -721,6 +738,22 @@ func sbRoute(s *model.Settings, p *plan) *O {
 			m.Set("action", "reject")
 		} else {
 			m.Set("action", "route").Set("outbound", f.Outbound)
+		}
+		rules = append(rules, m)
+	}
+	for i, px := range s.Proxies { // прокси со своим выходом: весь его трафик туда, раньше остальных правил
+		if px.Disabled || px.Port <= 0 || px.Outbound == "" {
+			continue
+		}
+		if !known[px.Outbound] {
+			p.warn("прокси «%s»: выход «%s» отключён или не существует — трафик пойдёт по общим правилам", px.Name, px.Outbound)
+			continue
+		}
+		m := NewO().Set("inbound", []string{proxyTag(i)})
+		if px.Outbound == "block" {
+			m.Set("action", "reject")
+		} else {
+			m.Set("action", "route").Set("outbound", px.Outbound)
 		}
 		rules = append(rules, m)
 	}

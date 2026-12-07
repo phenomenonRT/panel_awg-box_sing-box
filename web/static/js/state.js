@@ -11,7 +11,7 @@ export const isDirty = () => !!S.settings && JSON.stringify(S.settings) !== S.sa
 export function normalize(s) {
   const arr = (o, k) => { if (!Array.isArray(o[k])) o[k] = []; };
   for (const k of ['general', 'inbounds', 'tun', 'dns', 'firewall', 'download', 'update', 'recovery']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
-  for (const k of ['nodes', 'subscriptions', 'groups', 'rule_sets', 'rules', 'ifaces']) arr(s, k);
+  for (const k of ['nodes', 'subscriptions', 'groups', 'rule_sets', 'rules', 'ifaces', 'proxies']) arr(s, k);
   s.subscriptions = s.subscriptions.filter((sub) => sub && typeof sub === 'object' && !Array.isArray(sub));
   for (const sub of s.subscriptions) arr(sub, 'nodes');
   arr(s.dns, 'rules'); arr(s.dns, 'hosts'); arr(s.dns, 'listen_ifaces'); arr(s.tun, 'exclude_cidr'); arr(s.download, 'mirrors');
@@ -111,6 +111,7 @@ export function renameRef(oldN, newN) {
   if (s.dns.remote_detour === oldN) s.dns.remote_detour = newN;
   if (s.dns.local_detour === oldN) s.dns.local_detour = newN;
   for (const f of s.ifaces || []) if (f.outbound === oldN) f.outbound = newN;
+  for (const p of s.proxies || []) if (p.outbound === oldN) p.outbound = newN;
   for (const sub of s.subscriptions || []) for (const n of sub.nodes || []) if (n.node_name === oldN) n.node_name = newN;
 }
 // Перехват DNS брандмауэром не работает при слушателе на 127.0.0.1: переносим его на адрес роутера в LAN.
@@ -145,6 +146,7 @@ export function pruneRefs() {
     if (keep.length !== g.members.length) { out.push('группа «' + g.name + '»: убраны несуществующие участники'); g.members = keep; }
     if (g.default && !g.members.includes(g.default)) { out.push('группа «' + g.name + '»: выбран участник по умолчанию отсутствует'); g.default = g.members[0] || ''; }
   }
+  for (const p of s.proxies || []) if (p.outbound && !have.has(p.outbound)) { out.push('прокси «' + p.name + '»: сброшен выход'); p.outbound = ''; }
   for (const n of s.nodes) if (n.detour && !have.has(n.detour)) { out.push('узел «' + n.name + '»: сброшена цепочка'); n.detour = ''; }
   if (!have.has(s.final)) { out.push('исходящий по умолчанию «' + s.final + '» → direct'); s.final = 'direct'; }
   s.rules.forEach((r, i) => { if (r.outbound && !have.has(r.outbound)) { out.push('правило №' + (i + 1) + ': «' + r.outbound + '» → direct'); r.outbound = 'direct'; } });

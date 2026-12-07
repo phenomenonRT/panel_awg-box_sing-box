@@ -6,7 +6,7 @@ import { initI18n, lang, nextLang, setLang, tr, LANGS } from './i18n.js';
 const S = st.S;
 const ROUTES = [
   ['dashboard', 'Обзор'], ['nodes', 'Узлы и VPN'], ['groups', 'Группы'],
-  ['routing', 'Маршрутизация'], ['dns', 'DNS'], ['dnslog', 'DNS-запросы'], ['network', 'Входящие, TUN, сеть'],
+  ['routing', 'Маршрутизация'], ['dns', 'DNS'], ['dnslog', 'DNS-запросы'], ['network', 'Входящие, TUN, сеть'], ['proxies', 'Прокси'],
   ['config', 'Конфигурация'], ['logs', 'Логи'], ['components', 'Компоненты'], ['system', 'Система'],
 ];
 const app = document.getElementById('app');
@@ -98,6 +98,8 @@ function startApp() {
     clear(svc).append(h('span', { class: 'dot ' + kind }), stt === 'running' ? 'работает' : stt === 'stopped' ? 'остановлен' : stt === 'waiting' ? 'ждёт сеть' : stt);
     const dl = nav.querySelector('[data-r="dnslog"]');
     if (dl) dl.hidden = !(S.settings.general && S.settings.general.dns_log);
+    const px = nav.querySelector('[data-r="proxies"]');
+    if (px) px.hidden = !(S.settings.general && S.settings.general.show_proxies);
     drawBar();
   };
   unsub = st.subscribe(paint);
