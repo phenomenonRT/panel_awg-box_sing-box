@@ -52,9 +52,9 @@ jobs:
       - name: Проверка .apk настоящим apk (Alpine)
         continue-on-error: true
         run: |
-          f=$(ls dist/apk/corepanel_*_amd64_openwrt.apk)
+          f=$(ls dist/apk/corepanel_*_all_openwrt.apk)
           docker run --rm -v "$PWD/dist/apk:/p:ro" alpine:3.22 sh -c \
-            "apk add --allow-untrusted --no-scripts --initdb --root /tmp/r --no-network /p/$(basename "$f") && ls -l /tmp/r/usr/bin/corepanel /tmp/r/etc/init.d/corepanel && apk info --root /tmp/r -v"
+            "apk add --allow-untrusted --no-scripts --initdb --root /tmp/r --no-network /p/$(basename "$f") && ls -l /tmp/r/etc/init.d/corepanel && apk info --root /tmp/r -v"
 
       - name: Подготовка файлов и контрольные суммы
         run: |
@@ -76,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v${{ inputs.version }}"
-          notes="Бинарники: corepanel-linux-<arch>. Пакеты: corepanel_<версия>_<arch>_<openwrt|entware>.ipk. Какой выбрать — в README."
+          notes="Бинарники: corepanel-linux-<arch>. Пакеты: corepanel_<версия>_all_<openwrt|entware>.ipk и .apk (OpenWrt 25.x). Пакет один для всех процессоров: нужный бинарник он скачает сам."
           if gh release view "$tag" >/dev/null 2>&1; then
             # релиз с таким тегом уже есть (повторный запуск): обновляем файлы и описание, а не падаем
             gh release upload "$tag" out/* --clobber
