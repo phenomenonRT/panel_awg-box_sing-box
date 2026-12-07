@@ -1,4 +1,10 @@
 {
+"других рабочих нет, взят из резерва": "no other working nodes, taken from reserve",
+"узел снова отвечает": "a node responds again",
+"После запуска выбирается узел с наименьшей задержкой и используется, пока отвечает на проверку. Если он перестал работать, панель переключает на самый быстрый из рабочих. Сразу обратно на прежний узел не возвращается, но при следующем сбое может выбрать его снова, если тот поднялся и стал самым быстрым. «direct» берётся, только когда не отвечает ни один узел.": "After start the node with the lowest delay is picked and used while it passes the check. If it stops working, the panel switches to the fastest working one. It does not go straight back to the previous node, but on the next failure it may pick it again if it has recovered and is the fastest. “direct” is used only when no node responds.",
+"Быстрый без возврата": "Fastest, no return",
+"Как «Быстрый до сбоя», но упавший узел уходит в резерв: даже поднявшись, он выбирается, только когда не отвечает ни один из остальных. Резерв очищается при перезапуске ядра. «direct» берётся, только когда не отвечает ни один узел.": "Like “Fastest until failure”, but a failed node goes to reserve: even after recovering it is picked only when none of the others respond. The reserve is cleared when the core restarts. “direct” is used only when no node responds.",
+"Берёт самый быстрый узел; упавшие использует снова, только когда других рабочих не осталось.": "Takes the fastest node; failed ones are used again only when no other working node is left.",
 "Прокси": "Proxies",
 "Прокси ": "Proxy ",
 "Показать": "Show",
@@ -1518,7 +1524,6 @@
 "Выбрать интерфейсы": "Choose interfaces",
 "Адрес, где ядро принимает DNS-запросы. Нажмите ▾, чтобы отметить интерфейсы: ядро будет слушать на их текущих IPv4-адресах. Можно ввести адрес вручную — тогда выбор интерфейсов снимается. Чтобы слушать на всех, укажите 0.0.0.0:порт.": "The address where the core accepts DNS queries. Press ▾ to check interfaces: the core will listen on their current IPv4 addresses. You can type an address manually — the interface selection is then cleared. To listen on all, use 0.0.0.0:port.",
 "Быстрый до сбоя": "Fastest until failure",
-"После запуска выбирается узел с наименьшей задержкой и используется, пока отвечает на проверку. Если он перестал работать, панель переключает на самый быстрый из рабочих. Обратно на прежний узел сама не возвращается. «direct» берётся, только когда не отвечает ни один узел.": "After start the node with the lowest latency is chosen and used while it passes the check. If it stops working, the panel switches to the fastest working one. It does not switch back on its own. “direct” is used only when no node responds.",
 "Берёт узел с наименьшей задержкой и держит его, пока он работает; при сбое переходит на самый быстрый из рабочих.": "Takes the node with the lowest latency and keeps it while it works; on failure moves to the fastest working one.",
 "Как часто проверять текущий узел. Переключение происходит после двух неудачных проверок подряд.": "How often to check the current node. Switching happens after two failed checks in a row.",
 "[panel] группа": "[panel] group",
