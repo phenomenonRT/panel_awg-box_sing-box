@@ -124,6 +124,8 @@ export default async function (root) {
         ext('https://github.com/phenomenonRT/panel_awg-box_sing-box/releases', 'Релизы'),
         ext('https://github.com/phenomenonRT/panel_awg-box_sing-box/issues', 'Сообщить о проблеме')))),
     updBox,
+    h('div', { class: 'card' }, h('h2', 'Разделы меню'),
+      chk(S.settings.general, 'show_proxies', 'Показать настройки прокси', 'Добавляет в боковое меню раздел «Прокси»: свои SOCKS5 и HTTP прокси с паролями. Скрытие раздела уже созданные прокси не выключает.')),
     h('div', { class: 'cols' },
       authCard(),
       h('div', { class: 'card' }, h('h2', 'Адрес панели'),
