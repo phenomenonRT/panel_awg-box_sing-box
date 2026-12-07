@@ -27,6 +27,56 @@ var ifaceIPv4 = func(name string) string {
 // defaultLANIfaces — обычные имена LAN-моста: OpenWrt, Keenetic.
 var defaultLANIfaces = []string{"br-lan", "br0"}
 
+// interfaceNames — имена интерфейсов системы (подменяется в тестах).
+var interfaceNames = func() []string {
+	ifs, _ := net.Interfaces()
+	names := make([]string, 0, len(ifs))
+	for _, i := range ifs {
+		names = append(names, i.Name)
+	}
+	return names
+}
+
+// PickDNSIfaces один раз подбирает интерфейсы DNS для настроек с адресом, вписанным вручную.
+// Адрес интерфейса роутера заменяется выбором этого интерфейса, пропавший адрес — выбором LAN.
+// 127.0.0.1 и 0.0.0.0 не трогаются: на них может ссылаться dnsmasq.
+// changed — настройки изменены; done — повторять подбор не нужно (false, пока сеть не поднялась).
+func PickDNSIfaces(set *model.Settings, lanIface string) (changed, done bool) {
+	if len(set.DNS.ListenIfaces) > 0 {
+		return false, true
+	}
+	host, port, err := net.SplitHostPort(set.DNS.Listen)
+	ip := net.ParseIP(host)
+	if err != nil || ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsLoopback() {
+		return false, true
+	}
+	for _, n := range interfaceNames() {
+		if ifaceIPv4(n) == ip.String() {
+			set.DNS.ListenIfaces = []string{n}
+			return true, true
+		}
+	}
+	if _, _, stale := staleDNSListen(set.DNS.Listen); !stale {
+		return false, true // дополнительный адрес интерфейса: оставляем как есть
+	}
+	lan := set.Firewall.LANIfaces
+	if len(lan) == 0 {
+		lan = []string{lanIface}
+	}
+	var picked []string
+	for _, n := range lan {
+		if ifaceIPv4(n) != "" {
+			picked = append(picked, n)
+		}
+	}
+	if len(picked) == 0 {
+		return false, false
+	}
+	set.DNS.ListenIfaces = picked
+	set.DNS.Listen = net.JoinHostPort(ifaceIPv4(picked[0]), port)
+	return true, true
+}
+
 // resolveDNSListen определяет, на каких адресах слушать DNS, и возвращает предупреждения.
 // set — копия настроек: сохранённые значения не меняются.
 func resolveDNSListen(set *model.Settings) (notes []string) {

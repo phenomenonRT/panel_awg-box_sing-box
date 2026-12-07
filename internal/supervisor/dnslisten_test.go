@@ -63,3 +63,33 @@ func TestRenderSeveralDNSInbounds(t *testing.T) {
 		t.Error("Render изменил исходные настройки")
 	}
 }
+
+func TestPickDNSIfaces(t *testing.T) {
+	oldIP, oldIf, oldNames := localIPs, ifaceIPv4, interfaceNames
+	defer func() { localIPs, ifaceIPv4, interfaceNames = oldIP, oldIf, oldNames }()
+	table := map[string]string{"br-lan": "192.168.3.1", "br-guest": "10.10.0.1"}
+	ifaceIPv4 = func(n string) string { return table[n] }
+	interfaceNames = func() []string { return []string{"br-guest", "br-lan"} }
+	localIPs = func() []net.IP { return []net.IP{net.ParseIP("192.168.3.1"), net.ParseIP("10.10.0.1")} }
+
+	cases := []struct {
+		listen, lan   string
+		want          []string
+		changed, done bool
+	}{
+		{"192.168.3.1:1053", "br-lan", []string{"br-lan"}, true, true},
+		{"10.10.0.1:1053", "br-lan", []string{"br-guest"}, true, true},
+		{"192.168.1.1:1053", "br-lan", []string{"br-lan"}, true, true}, // адреса больше нет
+		{"192.168.1.1:1053", "br0", nil, false, false},                 // сеть не поднялась — позже
+		{"127.0.0.1:1053", "br-lan", nil, false, true},
+		{"0.0.0.0:1053", "br-lan", nil, false, true},
+	}
+	for _, c := range cases {
+		s := model.Default()
+		s.DNS.Listen = c.listen
+		changed, done := PickDNSIfaces(s, c.lan)
+		if !slices.Equal(s.DNS.ListenIfaces, c.want) || changed != c.changed || done != c.done {
+			t.Errorf("%s/%s: ifaces=%v changed=%v done=%v", c.listen, c.lan, s.DNS.ListenIfaces, changed, done)
+		}
+	}
+}
