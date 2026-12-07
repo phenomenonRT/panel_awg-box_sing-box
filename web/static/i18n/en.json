@@ -1485,5 +1485,7 @@
 "адреса": "address",
 "нет на роутере — DNS слушает на адресе локальной сети:": "is not on the router — DNS listens on the LAN address:",
 "DNS не слушает на интерфейсах без IPv4-адреса:": "DNS does not listen on interfaces without an IPv4 address:",
-"DNS: недопустимое имя интерфейса «": "DNS: invalid interface name “"
+"DNS: недопустимое имя интерфейса «": "DNS: invalid interface name “",
+"не выбраны (адрес из поля «Слушать на»)": "none selected (address from “Listen on”)",
+"Список интерфейсов недоступен": "Interface list is unavailable"
 }

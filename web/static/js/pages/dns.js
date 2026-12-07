@@ -1,4 +1,4 @@
-import { apd, h, clear, pageHead, note, field, fgrid, txt, sel, chk } from '../ui.js';
+import { apd, h, clear, pageHead, note, field, fgrid, txt, sel, chk, help } from '../ui.js';
 import { ruleEditor } from '../rules.js';
 import { dnsPick } from '../dnspick.js';
 import { hostsCard } from '../hosts.js';
@@ -12,17 +12,24 @@ export default async function (root) {
   const body = h('div');
   let ifs = [];
   try { ifs = (await get('api/interfaces')) || []; } catch (e) { /* список необязателен */ }
-  const ifBox = h('div');
+  // выпадающий список с галочками: можно отметить несколько интерфейсов
+  const ipv4 = (i) => (i.addrs || []).map((x) => String(x).split('/')[0]).find((x) => x.includes('.'));
+  const ifSum = h('span');
+  const ifMenu = h('div', { class: 'if-menu' });
+  const ifPick = h('details', { class: 'if-picker' }, h('summary', { class: 'btn' }, ifSum, h('span', { class: 'mute' }, '▾')), ifMenu);
+  const outside = (e) => { if (!ifPick.isConnected) document.removeEventListener('click', outside); else if (!ifPick.contains(e.target)) ifPick.open = false; };
+  document.addEventListener('click', outside);
+  const sumIfs = () => clear(ifSum).append((d.listen_ifaces || []).join(', ') || 'не выбраны (адрес из поля «Слушать на»)');
   function drawIfs() {
-    const sel0 = d.listen_ifaces || [];
     const known = new Set(ifs.map((i) => i.name));
-    const all = [...ifs, ...sel0.filter((n) => !known.has(n)).map((n) => ({ name: n, up: false, addrs: [], missing: true }))];
-    clear(ifBox).append(h('div', { class: 'chips' }, all.map((i) => {
-      const on = sel0.includes(i.name);
-      return h('label', { class: 'chip' + (on ? ' on' : '') }, h('input', { type: 'checkbox', checked: on, style: 'accent-color:var(--accent)', onchange: (e) => {
-        d.listen_ifaces = e.target.checked ? [...sel0, i.name] : sel0.filter((x) => x !== i.name); st.touch(); draw();
-      } }), i.name, h('small', i.missing ? 'нет в системе' : ((i.addrs || []).map((a) => String(a).split('/')[0]).find((a) => a.includes('.')) || 'нет IPv4')));
-    })));
+    const all = [...ifs, ...(d.listen_ifaces || []).filter((n) => !known.has(n)).map((n) => ({ name: n, addrs: [], missing: true }))];
+    clear(ifMenu).append(all.length ? all.map((i) => h('label', { class: 'if-item' },
+      h('input', { type: 'checkbox', checked: (d.listen_ifaces || []).includes(i.name), onchange: (e) => {
+        const cur = d.listen_ifaces || [];
+        d.listen_ifaces = e.target.checked ? [...cur, i.name] : cur.filter((x) => x !== i.name);
+        st.touch(); sumIfs();
+      } }), h('span', i.name), h('small', { class: 'mute' }, i.missing ? 'нет в системе' : (ipv4(i) || 'нет IPv4')))) : h('p', { class: 'small mute' }, 'Список интерфейсов недоступен'));
+    sumIfs();
   }
   function draw() {
     if (!d.enabled) { clear(body).append(note('', 'DNS ядра выключен: клиентские DNS-запросы ядро не перехватывает и идут по обычным правилам. Сами имена (проверка задержки, наборы правил) ядро разрешает напрямую через адрес «Bootstrap»; включите DNS ядра, если нужны доменные правила, DoH/DoT и проведение DNS через VPN («Remote через», «Local через»). Запросы клиентов при выключенном DNS идут по обычным правилам — то есть в VPN, если он выбран по умолчанию (Final).')); return; }
@@ -48,7 +55,7 @@ export default async function (root) {
     clear(body).append(
       enc && (via === 'direct' || !via) ? note('warn', 'Remote DNS (' + d.remote + ') сейчас ходит напрямую, мимо VPN: «Remote через» не задано, а Final = direct. DoH/DoT провайдеры в России нередко замедляют или режут — запросы будут идти секундами, а проверка узлов может не проходить. Выберите в «Remote через» вашу группу или назначьте её основной (Final).') : null,
       flow,
-      field('Интерфейсы DNS', ifBox, 'Ядро принимает DNS-запросы на текущих IPv4-адресах отмеченных интерфейсов; из поля «Слушать на» берётся только порт. Если ничего не отмечено, используется адрес из поля как есть.'),
+      h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'Интерфейсы DNS', help('Ядро принимает DNS-запросы на текущих IPv4-адресах отмеченных интерфейсов; из поля «Слушать на» берётся только порт. Если ничего не отмечено, используется адрес из поля как есть.')), ifPick),
       fgrid(
         field('Слушать на', txt(d, 'listen', { ph: '127.0.0.1:1053' }), 'Адрес, где ядро принимает DNS-запросы. Чтобы перехватывать DNS из сети (dns_redirect) или подставить в dnsmasq для всей LAN, нужен 0.0.0.0:порт.'),
         field('Режим', sel(d, 'mode', [['normal', 'normal — обычный'], ['fakeip', 'fakeip — поддельные адреса']], { onchange: draw }), 'fakeip мгновенно отвечает адресом из служебной подсети и узнаёт домен при соединении. Ускоряет работу, но ломает приложения, которые хранят IP, и некоторые игры.'),
