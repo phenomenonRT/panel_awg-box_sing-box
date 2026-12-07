@@ -69,9 +69,9 @@ jobs:
       - name: Проверка .apk настоящим apk (Alpine)
         continue-on-error: true
         run: |
-          f=$(ls dist/apk/corepanel_*_amd64_openwrt.apk)
+          f=$(ls dist/apk/corepanel_*_all_openwrt.apk)
           docker run --rm -v "$PWD/dist/apk:/p:ro" alpine:3.22 sh -c \
-            "apk add --allow-untrusted --no-scripts --initdb --root /tmp/r --no-network /p/$(basename "$f") && ls -l /tmp/r/usr/bin/corepanel /tmp/r/etc/init.d/corepanel && apk info --root /tmp/r -v"
+            "apk add --allow-untrusted --no-scripts --initdb --root /tmp/r --no-network /p/$(basename "$f") && ls -l /tmp/r/etc/init.d/corepanel && apk info --root /tmp/r -v"
 
       - name: Подготовка файлов и контрольные суммы
         run: |
@@ -93,7 +93,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$VERSION"
-          notes="Предварительная (dev) сборка: её ставит и обновляет только dev-панель (версия 0.1.x-dev.N), обычная панель этот релиз не увидит. Бинарники: corepanel-linux-<arch>. Пакеты: corepanel_<версия>_<arch>_<openwrt|entware>.ipk и .apk (OpenWrt 25.x)."
+          notes="Предварительная (dev) сборка: её ставит и обновляет только dev-панель (версия 0.1.x-dev.N), обычная панель этот релиз не увидит. Бинарники: corepanel-linux-<arch>. Пакеты: corepanel_<версия>_all_<openwrt|entware>.ipk и .apk (OpenWrt 25.x)."
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" out/* --clobber
             gh release edit "$tag" --title "corepanel $VERSION (dev)" --notes "$notes" --prerelease

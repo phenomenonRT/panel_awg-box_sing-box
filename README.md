@@ -30,23 +30,21 @@
 
 ## Установка
 
-Соберите (нужен Go ≥ 1.24) или возьмите готовые файлы из `dist/`:
-
-```sh
-scripts/build.sh 1.0.0        # создаёт dist/corepanel-linux-<arch>
-```
-
-Архитектуру роутера покажет `uname -m`; на Keenetic MIPS почти всегда `mipsle`, на OpenWrt смотрите `opkg print-architecture` (24.10 и старше) или `apk --print-arch` (25.x).
-
 ### Пакеты
+
+Пакеты универсальные (`all`): процессор роутера определять не нужно. Возьмите файл своей системы из релиза, скопируйте на роутер и установите. При установке пакет сам скачает с GitHub бинарник той же версии и сверит контрольную сумму, поэтому роутеру нужен доступ в интернет.
 
 | Система | Пакет | Установка |
 |---|---|---|
-| OpenWrt 24.10 и старше (opkg) | `corepanel_<версия>_<арх>_openwrt.ipk` | `opkg install ./corepanel_*.ipk` |
-| OpenWrt 25.x (apk) | `corepanel_<версия>_<арх>_openwrt.apk` | `apk add --allow-untrusted ./corepanel_*.apk` |
-| Keenetic (Entware) | `corepanel_<версия>_<арх>_entware.ipk` | `opkg install ./corepanel_*.ipk` |
+| OpenWrt 24.10 и старше (opkg) | `corepanel_<версия>_all_openwrt.ipk` | `opkg install ./corepanel_*.ipk` |
+| OpenWrt 25.x (apk) | `corepanel_<версия>_all_openwrt.apk` | `apk add --allow-untrusted ./corepanel_*.apk` |
+| Keenetic (Entware) | `corepanel_<версия>_all_entware.ipk` | `opkg install ./corepanel_*.ipk` |
 
-Пакет `.apk` не подписан (поэтому `--allow-untrusted`) и собран в формате apk-tools v2, который читает и apk-tools 3 из OpenWrt 25. Внутри архитектура `noarch`: подходящий бинарник (`arm64`, `armv7`, `mipsle`…) выбираете вы по `apk --print-arch`. При сборке на GitHub пакет проверяется настоящим apk в Alpine, но на реальном роутере с OpenWrt 25 он пока не опробован.
+Если GitHub недоступен напрямую, задайте зеркало: `COREPANEL_MIRROR=https://зеркало/ opkg install ./corepanel_*.ipk`.
+
+Пакет `.apk` не подписан (поэтому `--allow-untrusted`) и собран в формате apk-tools v2, который читает и apk-tools 3 из OpenWrt 25. Универсальные пакеты на реальных роутерах пока не опробованы.
+
+Без интернета на роутере установите бинарник вручную через `scripts/install.sh` (см. ниже). Сборка из исходников (нужен Go ≥ 1.24): `scripts/build.sh 1.0.0`.
 
 ### Каналы обновления: обычный и dev
 
@@ -57,6 +55,8 @@ scripts/build.sh 1.0.0        # создаёт dist/corepanel-linux-<arch>
 
 Каналы не смешиваются: обычная панель никогда не получит dev-версию, а dev-панель — обычный релиз (перейти на другой канал можно только ручной установкой пакета). Канал виден в «Система → Обновление». В пакетах dev-версия записывается как `0.1.82~dev1` (opkg) и `0.1.82_pre1` (apk), поэтому считается старше обычной `0.1.82`. Dev-версии собирает отдельный workflow **«Сборка corepanel (dev)»** (Actions → Run workflow): номер можно не указывать — подставится следующий (`0.1.83-dev.1`, `…-dev.2` и т. д.), релиз публикуется как Pre-release, остаются три последних dev-релиза. Обычный workflow «Сборка corepanel» принимает только обычные версии и dev-релизы не трогает.
 
+### Установка вручную (без интернета на роутере)
+
 Скопируйте бинарник и `scripts/install.sh` на роутер и выполните:
 
 ```sh
@@ -65,7 +65,7 @@ sh install.sh /tmp/corepanel-linux-mipsle
 COREPANEL_BASE_URL=https://example.com/corepanel sh install.sh
 ```
 
-Скрипт сам определит OpenWrt/Keenetic, положит бинарник (`/usr/bin` или `/opt/sbin`), создаст init-скрипт (procd / Entware) и запустит панель на порту **8088**. Логин `admin`, пароль печатается при первом запуске (`logread` / `/opt/var/log/corepanel.log`) или задаётся командой `corepanel passwd`.
+Скрипт сам определит OpenWrt/Keenetic, положит бинарник (`/usr/bin` или `/opt/sbin`), создаст init-скрипт (procd / Entware) и запустит панель на порту **8088**. Вход по умолчанию без пароля и только из локальной сети; включить пароль root можно в разделе «Система».
 
 ### Требования к системе
 
