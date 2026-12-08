@@ -29,6 +29,9 @@ func Parse(text string) Result {
 		res.Errors = append(res.Errors, "пустой ввод")
 		return res
 	}
+	if r, ok := parseSingboxJSON(jsonText(text)); ok {
+		return r
+	}
 	if (strings.HasPrefix(text, "[") || strings.HasPrefix(text, "{")) && strings.Contains(text, `"awg"`) {
 		nodes, err := ParseAWGJSON(text)
 		if err != nil {
@@ -117,6 +120,20 @@ func ParseLink(link string) (model.Node, error) {
 		return parseSocks(link)
 	case "wireguard", "wg":
 		return parseWGLink(link)
+	case "mierus":
+		return parseMieru(link)
+	case "hysteria":
+		return parseHysteria(link)
+	case "ssh":
+		return parseSSH(link)
+	case "snell":
+		return parseSnell(link)
+	case "anytls":
+		return parseAnyTLS(link)
+	case "http", "https":
+		return parseHTTPProxy(link)
+	case "naive", "naive+https", "naive+quic", "tt", "trusttunnel":
+		return model.Node{}, fmt.Errorf("протокол «%s» не поддерживается: его нет в сборке ядра", link[:i])
 	}
 	return model.Node{}, fmt.Errorf("протокол «%s» не поддерживается", link[:i])
 }
@@ -178,6 +195,10 @@ func normNetwork(t string) (string, error) {
 		return "h2", nil
 	case "httpupgrade":
 		return "httpupgrade", nil
+	case "xhttp", "splithttp":
+		return "xhttp", nil
+	case "quic":
+		return "quic", nil
 	}
 	return "", fmt.Errorf("транспорт «%s» не поддерживается панелью (можно добавить через «Дополнительно»)", t)
 }
@@ -188,6 +209,9 @@ func applyTransportTLS(n *model.Node, q url.Values) error {
 	if err != nil {
 		return err
 	}
+	if net == "tcp" && strings.EqualFold(q.Get("headerType"), "http") {
+		net = "h2"
+	}
 	n.Network = net
 	n.Host = q.Get("host")
 	n.Path = q.Get("path")
@@ -195,6 +219,11 @@ func applyTransportTLS(n *model.Node, q url.Values) error {
 		n.ServiceName = q.Get("serviceName")
 		if n.ServiceName == "" {
 			n.ServiceName = q.Get("service_name")
+		}
+	}
+	if net == "xhttp" {
+		if err := applyXHTTP(n, q.Get("mode"), q.Get("extra")); err != nil {
+			return err
 		}
 	}
 	switch strings.ToLower(q.Get("security")) {
@@ -270,12 +299,20 @@ func parseVMess(link string) (model.Node, error) {
 	if err != nil {
 		return n, err
 	}
+	if net == "tcp" && str("type") == "http" {
+		net = "h2"
+	}
 	n.Network = net
 	n.Host = str("host")
 	n.Path = str("path")
 	if net == "grpc" {
 		n.ServiceName = n.Path
 		n.Path = ""
+	}
+	if net == "xhttp" {
+		if err := applyXHTTP(&n, str("type"), str("extra")); err != nil {
+			return n, err
+		}
 	}
 	if t := str("tls"); t == "tls" {
 		n.TLS = true
@@ -361,10 +398,13 @@ func parseSS(link string) (model.Node, error) {
 	if err != nil {
 		return model.Node{}, fmt.Errorf("неверный порт")
 	}
-	if q, _ := url.ParseQuery(query); q.Get("plugin") != "" {
-		return model.Node{}, fmt.Errorf("плагины shadowsocks (%s) не поддерживаются", strings.SplitN(q.Get("plugin"), ";", 2)[0])
+	// в значении плагина «;» разделяет параметры, а url.ParseQuery такие значения отбрасывает
+	q, _ := url.ParseQuery(strings.ReplaceAll(query, ";", "%3B"))
+	plugin, opts, err := ssPlugin(q.Get("plugin"))
+	if err != nil {
+		return model.Node{}, err
 	}
-	n := model.Node{Type: "shadowsocks", Server: host, Port: port, Method: userinfo[:ci], Password: userinfo[ci+1:], UDP: true, Name: strings.TrimSpace(name)}
+	n := model.Node{Type: "shadowsocks", Server: host, Port: port, Method: userinfo[:ci], Password: userinfo[ci+1:], UDP: true, Name: strings.TrimSpace(name), Plugin: plugin, PluginOpts: opts}
 	if n.Name == "" {
 		n.Name = fmt.Sprintf("%s:%d", host, port)
 	}

@@ -1,9 +1,11 @@
 package gen
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
+	"sort"
 	"strings"
 
 	"corepanel/internal/model"
@@ -535,7 +537,7 @@ func sbTLS(n model.Node) *O {
 		alpn = []string{"h3"}
 	}
 	t.Opt("alpn", alpn)
-	if n.Type == "vless" || n.Type == "vmess" || n.Type == "trojan" {
+	if n.Type == "vless" || n.Type == "vmess" || n.Type == "trojan" || n.Type == "anytls" {
 		fp := n.Fingerprint
 		if fp == "" && n.Reality {
 			fp = "chrome"
@@ -578,6 +580,24 @@ func sbTransport(n model.Node) *O {
 		return t.Opt("path", n.Path)
 	case "httpupgrade":
 		return NewO().Set("type", "httpupgrade").Opt("host", n.Host).Opt("path", n.Path)
+	case "quic":
+		return NewO().Set("type", "quic")
+	case "xhttp":
+		t := NewO().Set("type", "xhttp").Set("mode", orDefault(n.XHTTPMode, "auto")).Opt("host", n.Host).Opt("path", n.Path)
+		var extra map[string]any
+		if json.Unmarshal(n.XHTTPExtra, &extra) == nil {
+			keys := make([]string, 0, len(extra))
+			for k := range extra {
+				if k != "type" && k != "mode" && k != "host" && k != "path" {
+					keys = append(keys, k)
+				}
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				t.Set(k, extra[k])
+			}
+		}
+		return t
 	}
 	return nil
 }
@@ -611,7 +631,7 @@ func sbNode(s *model.Settings, p *plan, n model.Node) *O {
 	case "shadowsocks":
 		o.Set("type", "shadowsocks")
 		srv()
-		o.Set("method", n.Method).Set("password", n.Password)
+		o.Set("method", n.Method).Set("password", n.Password).Opt("plugin", n.Plugin).Opt("plugin_opts", n.PluginOpts)
 	case "hysteria2":
 		o.Set("type", "hysteria2")
 		srv()
@@ -627,6 +647,32 @@ func sbNode(s *model.Settings, p *plan, n model.Node) *O {
 			Set("congestion_control", orDefault(n.Congestion, "bbr")).
 			Set("udp_relay_mode", orDefault(n.UDPRelayMode, "native")).
 			Set("tls", sbTLS(n))
+	case "anytls":
+		o.Set("type", "anytls")
+		srv()
+		o.Set("password", n.Password).Set("tls", sbTLS(n))
+	case "hysteria":
+		o.Set("type", "hysteria")
+		srv()
+		o.Set("up_mbps", n.UpMbps).Set("down_mbps", n.DownMbps).Opt("auth_str", n.Password).Opt("obfs", n.ObfsPassword)
+		o.Set("tls", sbTLS(n))
+	case "ssh":
+		o.Set("type", "ssh")
+		srv()
+		o.Set("user", n.Username).Opt("password", n.Password).Opt("private_key", n.PrivateKey).Opt("host_key", n.HostKey)
+	case "snell":
+		o.Set("type", "snell")
+		srv()
+		o.Set("version", n.SnellVersion).Set("psk", n.Password).Opt("userkey", n.SnellUserKey)
+		if n.SnellVersion == 6 {
+			o.Opt("mode", n.SnellMode)
+		} else if n.Obfs != "" && n.Obfs != "none" {
+			o.Set("obfs_mode", n.Obfs).Opt("obfs_host", n.Host)
+		}
+	case "mieru":
+		o.Set("type", "mieru").Set("server", n.Server).Opt("server_port", n.Port).Opt("server_ports", n.ServerPorts)
+		o.Set("transport", n.MieruTransport).Set("username", n.Username).Set("password", n.Password).
+			Opt("multiplexing", n.Multiplexing).Opt("traffic_pattern", n.TrafficPattern)
 	case "socks":
 		o.Set("type", "socks")
 		srv()
