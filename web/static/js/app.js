@@ -1,6 +1,7 @@
 import { h, clear, toast, toastErr, spinner, note, onEdit } from './ui.js';
 import { get, post, setAuthHandler } from './api.js';
 import * as st from './state.js';
+import { bell } from './notify.js';
 import { initI18n, lang, nextLang, setLang, tr, LANGS } from './i18n.js';
 
 const S = st.S;
@@ -10,12 +11,13 @@ const ROUTES = [
   ['config', 'Конфигурация'], ['logs', 'Логи'], ['components', 'Компоненты'], ['system', 'Система'],
 ];
 const app = document.getElementById('app');
-let main = null, barEl = null, statusTimer = 0, cleanup = null, token = 0, started = false, unsub = null;
+let main = null, barEl = null, statusTimer = 0, cleanup = null, token = 0, started = false, unsub = null, alerts = null;
 
 function stopApp() {
   started = false; clearInterval(statusTimer);
   if (cleanup) { try { cleanup(); } catch (e) { /* ignore */ } cleanup = null; }
   if (unsub) { unsub(); unsub = null; }
+  if (alerts) { alerts.destroy(); alerts = null; }
   token++;
   document.body.classList.remove('nav');
 }
@@ -83,9 +85,10 @@ function startApp() {
   const burger = h('button', { class: 'btn sm icon burger', 'aria-label': 'Меню', onclick: () => document.body.classList.toggle('nav') }, '☰');
   const nav = h('nav', { class: 'side', 'aria-label': 'Разделы' }, ROUTES.map(([id, t]) => h('a', { href: '#/' + id, 'data-r': id, onclick: () => document.body.classList.remove('nav') }, t)));
   main = h('main', { id: 'main', tabindex: '-1' });
+  alerts = bell();
   barEl = h('div', { id: 'bar', hidden: true });
   clear(app).append(
-    h('header', { class: 'top' }, burger, h('span', { class: 'brand' }, 'core', h('i', 'panel')), coreB, verB, h('span', { class: 'grow' }), svc, langBtn, themeBtn),
+    h('header', { class: 'top' }, burger, h('span', { class: 'brand' }, 'core', h('i', 'panel')), coreB, verB, h('span', { class: 'grow' }), svc, alerts.el, langBtn, themeBtn),
     h('div', { class: 'shell' }, nav, main), h('div', { class: 'scrim', onclick: () => document.body.classList.remove('nav') }), barEl);
 
   const paint = () => {
@@ -104,7 +107,8 @@ function startApp() {
   };
   unsub = st.subscribe(paint);
   paint();
-  statusTimer = setInterval(() => { if (!document.hidden) st.loadStatus().catch(() => {}); }, 5000);
+  statusTimer = setInterval(() => { if (!document.hidden) { st.loadStatus().catch(() => {}); alerts.refresh(); } }, 5000);
+  alerts.refresh();
   onEdit(st.touch);
   window.onhashchange = route;
   route();
