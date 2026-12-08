@@ -122,6 +122,12 @@ func ParseLink(link string) (model.Node, error) {
 		return parseWGLink(link)
 	case "mierus":
 		return parseMieru(link)
+	case "hysteria":
+		return parseHysteria(link)
+	case "ssh":
+		return parseSSH(link)
+	case "snell":
+		return parseSnell(link)
 	}
 	return model.Node{}, fmt.Errorf("протокол «%s» не поддерживается", link[:i])
 }

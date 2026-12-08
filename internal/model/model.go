@@ -148,7 +148,7 @@ type LocalDomain struct {
 // Node — один исходящий узел (прокси или VPN).
 type Node struct {
 	Name string `json:"name"`
-	Type string `json:"type"` // vless vmess trojan shadowsocks hysteria2 tuic wireguard mieru socks http
+	Type string `json:"type"` // vless vmess trojan shadowsocks hysteria2 tuic wireguard mieru hysteria ssh snell socks http
 
 	Server string `json:"server"`
 	Port   int    `json:"port"`
@@ -173,6 +173,13 @@ type Node struct {
 	ServerPorts    []string `json:"server_ports,omitempty"`    // диапазоны «2000-2010» вместо или вдобавок к Port
 	Multiplexing   string   `json:"multiplexing,omitempty"`
 	TrafficPattern string   `json:"traffic_pattern,omitempty"`
+
+	// ssh: Username, Password и/или PrivateKey
+	HostKey []string `json:"host_key,omitempty"`
+	// snell (только amnezia-box): PSK — Password, обфускация — Obfs и Host
+	SnellVersion int    `json:"snell_version,omitempty"` // 4 | 6
+	SnellUserKey string `json:"snell_userkey,omitempty"`
+	SnellMode    string `json:"snell_mode,omitempty"` // только версия 6
 
 	TLS         bool     `json:"tls,omitempty"`
 	SNI         string   `json:"sni,omitempty"`
@@ -615,7 +622,7 @@ var badNameChars = regexp.MustCompile(`[,\n\r"]`)
 var ifaceNameRe = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,15}$`)
 
 // SupportedNodeTypes — типы узлов, которые умеет собирать панель.
-var SupportedNodeTypes = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "wireguard", "awg", "mieru", "socks", "http", "iface"}
+var SupportedNodeTypes = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "wireguard", "awg", "mieru", "hysteria", "ssh", "snell", "socks", "http", "iface"}
 
 // Validate проверяет настройки и возвращает список замечаний.
 func (s *Settings) Validate() []Issue {
@@ -667,6 +674,24 @@ func (s *Settings) Validate() []Issue {
 			add("error", "узел «%s»: транспорт xhttp работает только на ядре amnezia-box", n.Name)
 		}
 		switch n.Type {
+		case "hysteria":
+			if n.UpMbps <= 0 || n.DownMbps <= 0 {
+				add("error", "узел «%s»: для Hysteria укажите скорость вверх и вниз", n.Name)
+			}
+		case "ssh":
+			if n.Username == "" || (n.Password == "" && n.PrivateKey == "") {
+				add("error", "узел «%s»: нужны логин и пароль или приватный ключ", n.Name)
+			}
+		case "snell":
+			if s.Core != CoreAmnezia {
+				add("error", "узел «%s»: Snell работает только на ядре amnezia-box", n.Name)
+			}
+			if n.Password == "" {
+				add("error", "узел «%s»: нужен пароль", n.Name)
+			}
+			if n.SnellVersion != 4 && n.SnellVersion != 6 {
+				add("error", "узел «%s»: версия Snell — 4 или 6", n.Name)
+			}
 		case "mieru":
 			if s.Core != CoreAmnezia {
 				add("error", "узел «%s»: mieru работает только на ядре amnezia-box", n.Name)

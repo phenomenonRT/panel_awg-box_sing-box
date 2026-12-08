@@ -1,7 +1,7 @@
 // Отбор узлов при импорте: по протоколу, транспорту, портам и имени, с учётом того, что умеет выбранное ядро.
 import { h, clear, note, field, fgrid, modal } from './ui.js';
 
-const AMNEZIA_TYPES = ['awg', 'mieru'];
+const AMNEZIA_TYPES = ['awg', 'mieru', 'snell'];
 export const coreSupports = (n, core) => core === 'amnezia' || !(AMNEZIA_TYPES.includes(n.type) || n.network === 'xhttp');
 const netOf = (n) => (['vless', 'vmess', 'trojan'].includes(n.type) ? n.network || 'tcp' : '');
 
@@ -55,7 +55,7 @@ export function pickNodes(nodes, core, typeNames) {
   const input = (key, ph) => h('input', { type: 'text', placeholder: ph, autocomplete: 'off', spellcheck: 'false', oninput: (e) => { f[key] = e.target.value; paint(); } });
   const skipped = nodes.length - usable.length;
   const body = h('div',
-    skipped ? note('warn', 'Выбранное ядро не умеет часть узлов (' + skipped + '): AmneziaWG, mieru и xhttp работают только на amnezia-box.') : null,
+    skipped ? note('warn', 'Выбранное ядро не умеет часть узлов (' + skipped + '): AmneziaWG, mieru, Snell и xhttp работают только на amnezia-box.') : null,
     boxes('Протокол', types, offTypes, (k) => typeNames[k] || k),
     boxes('Транспорт', nets, offNets, (k) => k),
     fgrid(field('Порты', input('ports', '443, 8000-9000'), 'Через запятую, можно диапазоны. Пусто — любые.'),

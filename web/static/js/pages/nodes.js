@@ -5,7 +5,7 @@ import { loadAwgStates, awgBadge, delayClass } from '../awgstatus.js';
 import { pickNodes, applyFilter, coreSupports } from '../importfilter.js';
 
 const S = st.S;
-export const TYPES = [['vless', 'VLESS'], ['vmess', 'VMess'], ['trojan', 'Trojan'], ['shadowsocks', 'Shadowsocks'], ['hysteria2', 'Hysteria2'], ['tuic', 'TUIC'], ['wireguard', 'WireGuard'], ['awg', 'AmneziaWG'], ['mieru', 'Mieru'], ['socks', 'SOCKS5'], ['http', 'HTTP'], ['iface', 'Системный VPN (интерфейс)']];
+export const TYPES = [['vless', 'VLESS'], ['vmess', 'VMess'], ['trojan', 'Trojan'], ['shadowsocks', 'Shadowsocks'], ['hysteria2', 'Hysteria2'], ['tuic', 'TUIC'], ['wireguard', 'WireGuard'], ['awg', 'AmneziaWG'], ['mieru', 'Mieru'], ['hysteria', 'Hysteria'], ['snell', 'Snell'], ['ssh', 'SSH'], ['socks', 'SOCKS5'], ['http', 'HTTP'], ['iface', 'Системный VPN (интерфейс)']];
 const TYPE_NAME = Object.fromEntries(TYPES);
 // Заголовок запроса подписки: от него зависит, какой конфиг отдаст сервер.
 const AGENTS = [['auto', 'Авто — где больше узлов'], ['clash.meta corepanel', 'clash.meta'], ['sing-box 1.15.0', 'sing-box'], ['v2rayN/7.0', 'v2rayN'], ['custom', 'Свой…']];
@@ -140,17 +140,23 @@ export default async function (root) {
 
   // ---- импорт ----
   const imp = { text: '', url: '', agent: 'auto', custom: '' };
-  // Одинаковые причины собираются в одну строку: подписка может дать сотни ошибок.
-  function errorNote(errors) {
-    if (!errors.length) return null;
-    const byReason = new Map();
-    for (const e of errors) {
+  // Неподдерживаемое считается отдельно от ошибок разбора; одинаковые причины — одной строкой:
+  // подписка может дать сотни записей.
+  const byReason = (list) => {
+    const m = new Map();
+    for (const e of list) {
       const i = e.indexOf(': ');
       const reason = i < 0 ? e : e.slice(i + 2);
-      byReason.set(reason, (byReason.get(reason) || 0) + 1);
+      m.set(reason, (m.get(reason) || 0) + 1);
     }
-    return note('err', h('b', 'Не удалось разобрать (' + errors.length + '):'),
-      h('ul', [...byReason].slice(0, 20).map(([r, c]) => h('li', { class: 'mono' }, r, c > 1 ? ' ×' + c : ''))));
+    return h('ul', [...m].slice(0, 20).map(([r, c]) => h('li', { class: 'mono' }, r, c > 1 ? ' ×' + c : '')));
+  };
+  function errorNote(errors) {
+    const unsupported = errors.filter((e) => /не поддержива|не переносится/.test(e));
+    const broken = errors.filter((e) => !unsupported.includes(e));
+    return h('div',
+      unsupported.length ? note('warn', h('b', 'Не поддерживается и пропущено: ' + unsupported.length), byReason(unsupported)) : null,
+      broken.length ? note('err', h('b', 'Не удалось разобрать (' + broken.length + '):'), byReason(broken)) : null);
   }
   // Один подходящий узел добавляется сразу, для нескольких открывается окно отбора.
   async function choose(nodes) {
@@ -289,7 +295,8 @@ export default async function (root) {
       // запоминаем заголовок, которым получен ответ: при обновлении формат и имена узлов не поменяются
       s.subscriptions.push({ url, nodes: refs, user_agent: result.user_agent, filter: picked.filter || undefined });
       st.touch(); redraw(); drawSubscriptions();
-      toast('Подписка добавлена: ' + refs.length + ' узлов. Сохраните настройки.', 'ok');
+      const skipped = ((result && result.errors) || []).length;
+      toast('Подписка добавлена: ' + refs.length + ' узлов. Сохраните настройки.' + (skipped ? ' Пропущено записей: ' + skipped + '.' : ''), 'ok');
     } catch (e) { toastErr(e); }
     finally { subscriptionsBusy = false; drawSubscriptions(); }
   }
@@ -304,7 +311,7 @@ export default async function (root) {
         const result = await post('api/import/url', { url: sub.url, user_agent: sub.user_agent || '' });
         const merged = mergeSubscription(sub, result);
         updated += merged.count;
-        if (merged.errors.length) failures.push(sub.url + ': часть строк не разобрана (' + merged.errors.length + ')');
+        if (merged.errors.length) failures.push(sub.url + ': пропущено записей: ' + merged.errors.length);
       } catch (e) { failures.push(sub.url + ': ' + ((e && e.message) || 'ошибка')); }
     }
     if (updated) { st.touch(); redraw(); }
@@ -377,7 +384,10 @@ export default async function (root) {
 }
 
 function defaults(d) {
-  if (['trojan', 'hysteria2', 'tuic'].includes(d.type)) d.tls = true;
+  if (['trojan', 'hysteria', 'hysteria2', 'tuic'].includes(d.type)) d.tls = true;
+  if (d.type === 'hysteria') { d.port = 443; d.up_mbps = d.up_mbps || 10; d.down_mbps = d.down_mbps || 50; }
+  if (d.type === 'ssh') d.port = 22;
+  if (d.type === 'snell') d.snell_version = d.snell_version || 4;
   if (d.type === 'awg') { d.port = 51820; d.mtu = 1280; d.allowed_ips = ['0.0.0.0/0', '::/0']; d.addresses = []; d.awg = d.awg || { jc: 4, jmin: 40, jmax: 70 }; }
   if (d.type === 'wireguard') { d.port = 51820; d.mtu = 1420; d.allowed_ips = ['0.0.0.0/0', '::/0']; d.addresses = []; }
   if (d.type === 'iface') { d.server = ''; d.port = 0; d.udp = true; }
@@ -430,6 +440,21 @@ function nodeForm(d, rebuild) {
     out.append(fgrid(uuidField(), field('Пароль', pw(d, 'password')),
       field('Контроль перегрузки', sel(d, 'congestion', [['', 'по умолчанию'], 'bbr', 'cubic', 'new_reno'])),
       field('Режим UDP relay', sel(d, 'udp_relay_mode', [['', 'по умолчанию'], 'native', 'quic']))));
+  } else if (t === 'hysteria') {
+    out.append(fgrid(field('Пароль', pw(d, 'password')),
+      field('Скорость вверх, Мбит/с', num(d, 'up_mbps', { min: 1 })), field('Скорость вниз, Мбит/с', num(d, 'down_mbps', { min: 1 })),
+      field('Пароль обфускации', pw(d, 'obfs_password'))));
+  } else if (t === 'ssh') {
+    out.append(fgrid(field('Логин', txt(d, 'username')), field('Пароль', pw(d, 'password')), field('Приватный ключ', area(d, 'private_key', { rows: 3 })),
+      field('Ключи сервера (host key)', lines(d, 'host_key', { rows: 3 }), 'По одному в строке. Пусто — ключ сервера не проверяется.')));
+  } else if (t === 'snell') {
+    out.append(S.settings.core === 'amnezia' ? '' : note('warn', 'Snell работает только на ядре amnezia-box.'),
+      fgrid(field('Пароль', pw(d, 'password')),
+        field('Версия', h('select', { onchange: (e) => { d.snell_version = Number(e.target.value); st.touch(); rebuild(); } }, [4, 6].map((v) => h('option', { value: v, selected: v === d.snell_version }, String(v))))),
+        field('Ключ пользователя', pw(d, 'snell_userkey'), 'Только если сервер этого требует.'),
+        d.snell_version === 6 ? field('Режим', sel(d, 'snell_mode', [['', 'по умолчанию'], 'default', 'unshaped', 'unsafe-raw']))
+          : field('Обфускация', sel(d, 'obfs', [['', 'нет'], 'http', 'tls'])),
+        d.snell_version === 6 ? null : field('Хост обфускации', txt(d, 'host'))));
   } else if (t === 'mieru') {
     out.append(S.settings.core === 'amnezia' ? '' : note('warn', 'Mieru работает только на ядре amnezia-box.'),
       fgrid(field('Логин', txt(d, 'username')), field('Пароль', pw(d, 'password')),
@@ -496,15 +521,15 @@ function nodeForm(d, rebuild) {
       ['ws', 'h2', 'httpupgrade', 'xhttp'].includes(net) ? field('Host', txt(d, 'host')) : null,
       net === 'grpc' ? field('Имя сервиса gRPC', txt(d, 'service_name')) : null)));
   }
-  const forced = ['trojan', 'hysteria2', 'tuic'].includes(t);
-  if (['vless', 'vmess', 'trojan', 'hysteria2', 'tuic', 'http'].includes(t)) {
+  const forced = ['trojan', 'hysteria', 'hysteria2', 'tuic'].includes(t);
+  if (['vless', 'vmess', 'trojan', 'hysteria', 'hysteria2', 'tuic', 'http'].includes(t)) {
     const tlsOn = forced || d.tls || d.reality;
     out.append(sec('TLS',
       forced ? null : chk(d, 'tls', 'Включить TLS', null, { onchange: rebuild }),
       tlsOn ? fgrid(
         field('SNI', txt(d, 'sni', { ph: 'server name' })),
         field('ALPN', csv(d, 'alpn', { ph: 'h2, http/1.1' }), 'Через запятую. Для HTTP/3 и QUIC-протоколов обычно h3.'),
-        (t === 'hysteria2' || t === 'tuic') ? null : field('Отпечаток (uTLS)', sel(d, 'fingerprint', [['', 'нет'], 'chrome', 'firefox', 'safari', 'ios', 'android', 'edge', 'random']), 'Имитация TLS-отпечатка браузера. Для Reality обычно chrome.')) : null,
+        (t === 'hysteria' || t === 'hysteria2' || t === 'tuic') ? null : field('Отпечаток (uTLS)', sel(d, 'fingerprint', [['', 'нет'], 'chrome', 'firefox', 'safari', 'ios', 'android', 'edge', 'random']), 'Имитация TLS-отпечатка браузера. Для Reality обычно chrome.')) : null,
       tlsOn ? chk(d, 'insecure', 'Не проверять сертификат', 'Небезопасно: допускает подмену сервера. Включайте только для самоподписанных сертификатов.') : null,
       t === 'vless' ? chk(d, 'reality', 'Reality', 'Маскировка под чужой TLS-сайт без собственного сертификата. Требует публичный ключ и short id сервера.', { onchange: () => { if (d.reality) d.tls = true; rebuild(); } }) : null,
       (t === 'vless' && d.reality) ? fgrid(field('Public key', h('div', { class: 'pw' }, txt(d, 'public_key'), h('button', { type: 'button', class: 'btn sm', onclick: async () => {

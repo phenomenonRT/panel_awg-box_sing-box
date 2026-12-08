@@ -117,6 +117,105 @@ func parseMieru(link string) (model.Node, error) {
 	return n, nil
 }
 
+// parseHysteria — ссылка Hysteria 1: hysteria://сервер:порт?auth=…&upmbps=…&downmbps=…
+func parseHysteria(link string) (model.Node, error) {
+	u, err := url.Parse(link)
+	if err != nil {
+		return model.Node{}, fmt.Errorf("неверная ссылка")
+	}
+	host, port, err := hostPort(u, 0)
+	if err != nil {
+		return model.Node{}, err
+	}
+	q := u.Query()
+	if p := q.Get("protocol"); p != "" && p != "udp" {
+		return model.Node{}, fmt.Errorf("режим Hysteria «%s» не поддерживается", p)
+	}
+	n := model.Node{Type: "hysteria", Server: host, Port: port, UDP: true, TLS: true,
+		Password: firstNonEmpty(q.Get("auth"), q.Get("auth_str")), SNI: firstNonEmpty(q.Get("peer"), q.Get("sni")),
+		ALPN: splitList(q.Get("alpn")), Insecure: truthy(q.Get("insecure")) || truthy(q.Get("allowInsecure")), ObfsPassword: q.Get("obfsParam")}
+	n.UpMbps, _ = strconv.Atoi(q.Get("upmbps"))
+	n.DownMbps, _ = strconv.Atoi(q.Get("downmbps"))
+	hysteriaSpeed(&n)
+	n.Name = fragName(u, host, port)
+	return n, nil
+}
+
+// hysteriaSpeed: без скоростей Hysteria 1 не запускается — берём скромные значения, их можно поправить в узле.
+func hysteriaSpeed(n *model.Node) {
+	if n.UpMbps <= 0 {
+		n.UpMbps = 10
+	}
+	if n.DownMbps <= 0 {
+		n.DownMbps = 50
+	}
+}
+
+// parseSSH — ssh://логин:пароль@сервер:порт
+func parseSSH(link string) (model.Node, error) {
+	u, err := url.Parse(link)
+	if err != nil {
+		return model.Node{}, fmt.Errorf("неверная ссылка")
+	}
+	host, port, err := hostPort(u, 22)
+	if err != nil {
+		return model.Node{}, err
+	}
+	q := u.Query()
+	n := model.Node{Type: "ssh", Server: host, Port: port, PrivateKey: firstNonEmpty(q.Get("private_key"), q.Get("pk")),
+		HostKey: splitList(firstNonEmpty(q.Get("host_key"), q.Get("hk")))}
+	if u.User != nil {
+		n.Username = u.User.Username()
+		n.Password, _ = u.User.Password()
+	}
+	if n.Username == "" || (n.Password == "" && n.PrivateKey == "") {
+		return n, fmt.Errorf("не хватает логина, пароля или ключа")
+	}
+	n.Name = fragName(u, host, port)
+	return n, nil
+}
+
+// snellVersion: клиент ядра знает версии 4 и 6; сервер версии 5 принимает клиентов 4.
+func snellVersion(v string) (int, error) {
+	switch v {
+	case "", "4", "5":
+		return 4, nil
+	case "6":
+		return 6, nil
+	}
+	return 0, fmt.Errorf("версия Snell «%s» не поддерживается", v)
+}
+
+// parseSnell — snell://psk@сервер:порт?version=4&obfs=http&obfs-host=…
+func parseSnell(link string) (model.Node, error) {
+	u, err := url.Parse(link)
+	if err != nil {
+		return model.Node{}, fmt.Errorf("неверная ссылка")
+	}
+	host, port, err := hostPort(u, 0)
+	if err != nil {
+		return model.Node{}, err
+	}
+	q := u.Query()
+	n := model.Node{Type: "snell", Server: host, Port: port, UDP: true,
+		Password:     q.Get("psk"),
+		SnellUserKey: firstNonEmpty(q.Get("userkey"), q.Get("user_key")),
+		SnellMode:    q.Get("mode"),
+		Obfs:         firstNonEmpty(q.Get("obfs"), q.Get("obfs_mode"), q.Get("obfs-mode")),
+		Host:         firstNonEmpty(q.Get("obfs-host"), q.Get("obfs_host"))}
+	if u.User != nil && n.Password == "" {
+		n.Password = u.User.Username()
+	}
+	if n.Password == "" {
+		return n, fmt.Errorf("не указан пароль")
+	}
+	if n.SnellVersion, err = snellVersion(q.Get("version")); err != nil {
+		return n, err
+	}
+	n.Name = fragName(u, host, port)
+	return n, nil
+}
+
 // jsonText возвращает сам текст, а для подписки в base64 — раскодированный JSON.
 func jsonText(text string) string {
 	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
@@ -219,6 +318,28 @@ func singboxNode(typ string, m jmap) (model.Node, error) {
 		n.MieruTransport = strings.ToUpper(jStr(m["transport"]))
 		n.ServerPorts = jList(m["server_ports"])
 		n.Multiplexing, n.TrafficPattern = jStr(m["multiplexing"]), jStr(m["traffic_pattern"])
+	case "hysteria":
+		n.Password, n.ObfsPassword = jStr(m["auth_str"]), jStr(m["obfs"])
+		if dec, ok := decodeB64(jStr(m["auth"])); ok && n.Password == "" {
+			n.Password = dec
+		}
+		n.UpMbps, n.DownMbps = jInt(m["up_mbps"]), jInt(m["down_mbps"])
+		hysteriaSpeed(&n)
+	case "ssh":
+		n.Username = jStr(m["user"])
+		n.PrivateKey = strings.Join(jLines(m["private_key"]), "\n")
+		n.HostKey = jLines(m["host_key"])
+	case "snell":
+		n.Password, n.SnellUserKey, n.SnellMode = jStr(m["psk"]), jStr(m["userkey"]), jStr(m["mode"])
+		n.Obfs, n.Host = jStr(m["obfs_mode"]), jStr(m["obfs_host"])
+		var err error
+		v := ""
+		if x := jInt(m["version"]); x != 0 {
+			v = strconv.Itoa(x)
+		}
+		if n.SnellVersion, err = snellVersion(v); err != nil {
+			return n, err
+		}
 	case "wireguard":
 		return singboxWireGuard(m)
 	default:
@@ -302,6 +423,19 @@ func singboxWireGuard(m jmap) (model.Node, error) {
 		return n, fmt.Errorf("не хватает ключей, адреса или сервера WireGuard")
 	}
 	return n, nil
+}
+
+// jLines — строка или список строк без разбиения по запятым (ключи SSH).
+func jLines(v any) []string {
+	if s, ok := v.(string); ok && s != "" {
+		return []string{s}
+	}
+	var out []string
+	l, _ := v.([]any)
+	for _, x := range l {
+		out = append(out, jStr(x))
+	}
+	return out
 }
 
 func firstSet(v ...any) any {

@@ -645,6 +645,24 @@ func sbNode(s *model.Settings, p *plan, n model.Node) *O {
 			Set("congestion_control", orDefault(n.Congestion, "bbr")).
 			Set("udp_relay_mode", orDefault(n.UDPRelayMode, "native")).
 			Set("tls", sbTLS(n))
+	case "hysteria":
+		o.Set("type", "hysteria")
+		srv()
+		o.Set("up_mbps", n.UpMbps).Set("down_mbps", n.DownMbps).Opt("auth_str", n.Password).Opt("obfs", n.ObfsPassword)
+		o.Set("tls", sbTLS(n))
+	case "ssh":
+		o.Set("type", "ssh")
+		srv()
+		o.Set("user", n.Username).Opt("password", n.Password).Opt("private_key", n.PrivateKey).Opt("host_key", n.HostKey)
+	case "snell":
+		o.Set("type", "snell")
+		srv()
+		o.Set("version", n.SnellVersion).Set("psk", n.Password).Opt("userkey", n.SnellUserKey)
+		if n.SnellVersion == 6 {
+			o.Opt("mode", n.SnellMode)
+		} else if n.Obfs != "" && n.Obfs != "none" {
+			o.Set("obfs_mode", n.Obfs).Opt("obfs_host", n.Host)
+		}
 	case "mieru":
 		o.Set("type", "mieru").Set("server", n.Server).Opt("server_port", n.Port).Opt("server_ports", n.ServerPorts)
 		o.Set("transport", n.MieruTransport).Set("username", n.Username).Set("password", n.Password).

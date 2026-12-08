@@ -64,7 +64,7 @@ func TestParseSingboxJSON(t *testing.T) {
 	 {"type":"vless","tag":"a","server":"a.example","server_port":443,"uuid":"u","tls":{"enabled":true,"server_name":"s","reality":{"enabled":true,"public_key":"k","short_id":"01"},"utls":{"enabled":true,"fingerprint":"chrome"}},"transport":{"type":"grpc","service_name":"svc"}},
 	 {"type":"trojan","tag":"b","server":"b.example","server_port":8443,"password":"p","transport":{"type":"ws","path":"/w","headers":{"Host":"h.example"}}},
 	 {"type":"mieru","tag":"c","server":"c.example","server_ports":["2000-2010"],"transport":"UDP","username":"u","password":"p"},
-	 {"type":"ssh","tag":"d","server":"d.example","server_port":22},
+	 {"type":"anytls","tag":"d","server":"d.example","server_port":22},
 	 {"type":"naive","tag":"e","server":"e.example","server_port":443}],
 	 "endpoints":[{"type":"wireguard","tag":"w","address":["10.0.0.2/32"],"private_key":"k","peers":[{"address":"w.example","port":51820,"public_key":"p","allowed_ips":["0.0.0.0/0"]}]}]}`)
 	var names []string
@@ -77,5 +77,30 @@ func TestParseSingboxJSON(t *testing.T) {
 	a, b := r.Nodes[0], r.Nodes[1]
 	if !a.Reality || a.PublicKey != "k" || a.Fingerprint != "chrome" || a.Network != "grpc" || a.ServiceName != "svc" || b.Host != "h.example" || b.Network != "ws" {
 		t.Errorf("%+v %+v", a, b)
+	}
+}
+
+func TestParseHysteriaSSHSnell(t *testing.T) {
+	r := Parse("hysteria://a.example:13013/?auth=secret&upmbps=20&downmbps=100&peer=s.example&insecure=1&obfsParam=o#h\n" +
+		"ssh://user:secret@b.example:22#s\n" +
+		"snell://psk@c.example:6000?version=5&obfs=http&obfs-host=bing.com#n")
+	if len(r.Errors) != 0 || len(r.Nodes) != 3 {
+		t.Fatalf("%+v", r)
+	}
+	set := model.Default()
+	set.Core, set.Nodes = model.CoreAmnezia, r.Nodes
+	for _, is := range set.Validate() {
+		if is.Level == "error" {
+			t.Errorf("%s", is.Message)
+		}
+	}
+	res, err := gen.Singbox(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"auth_str": "secret"`, `"obfs": "o"`, `"up_mbps": 20`, `"type": "ssh"`, `"user": "user"`, `"type": "snell"`, `"version": 4`, `"psk": "psk"`, `"obfs_host": "bing.com"`} {
+		if !strings.Contains(res.Config, want) {
+			t.Errorf("в конфиге нет %s", want)
+		}
 	}
 }
