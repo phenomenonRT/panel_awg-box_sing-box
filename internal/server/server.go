@@ -172,6 +172,11 @@ func (s *Server) Handler() http.Handler {
 	api("POST", "dns/test", s.dnsTest, true)
 	api("POST", "mirrors/test", s.mirrorsTest, true)
 	api("GET", "firewall/preview", s.fwPreview, true)
+	api("GET", "notifications", func(w http.ResponseWriter, r *http.Request) { ok(w, map[string]any{"items": s.Sup.Alerts.List()}) }, true)
+	api("POST", "notifications/clear", func(w http.ResponseWriter, r *http.Request) {
+		s.Sup.Alerts.Clear()
+		ok(w, map[string]any{"cleared": true})
+	}, true)
 	api("GET", "logs", s.logs, true)
 	api("GET", "logs/stream", s.logStream, true)
 	api("GET", "dns/queries", s.dnsQueries, true)
