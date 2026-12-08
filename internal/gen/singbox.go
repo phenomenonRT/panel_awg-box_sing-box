@@ -1,9 +1,11 @@
 package gen
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
+	"sort"
 	"strings"
 
 	"corepanel/internal/model"
@@ -578,6 +580,22 @@ func sbTransport(n model.Node) *O {
 		return t.Opt("path", n.Path)
 	case "httpupgrade":
 		return NewO().Set("type", "httpupgrade").Opt("host", n.Host).Opt("path", n.Path)
+	case "xhttp":
+		t := NewO().Set("type", "xhttp").Set("mode", orDefault(n.XHTTPMode, "auto")).Opt("host", n.Host).Opt("path", n.Path)
+		var extra map[string]any
+		if json.Unmarshal(n.XHTTPExtra, &extra) == nil {
+			keys := make([]string, 0, len(extra))
+			for k := range extra {
+				if k != "type" && k != "mode" && k != "host" && k != "path" {
+					keys = append(keys, k)
+				}
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				t.Set(k, extra[k])
+			}
+		}
+		return t
 	}
 	return nil
 }
@@ -627,6 +645,10 @@ func sbNode(s *model.Settings, p *plan, n model.Node) *O {
 			Set("congestion_control", orDefault(n.Congestion, "bbr")).
 			Set("udp_relay_mode", orDefault(n.UDPRelayMode, "native")).
 			Set("tls", sbTLS(n))
+	case "mieru":
+		o.Set("type", "mieru").Set("server", n.Server).Opt("server_port", n.Port).Opt("server_ports", n.ServerPorts)
+		o.Set("transport", n.MieruTransport).Set("username", n.Username).Set("password", n.Password).
+			Opt("multiplexing", n.Multiplexing).Opt("traffic_pattern", n.TrafficPattern)
 	case "socks":
 		o.Set("type", "socks")
 		srv()

@@ -3,6 +3,7 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/url"
@@ -147,7 +148,7 @@ type LocalDomain struct {
 // Node — один исходящий узел (прокси или VPN).
 type Node struct {
 	Name string `json:"name"`
-	Type string `json:"type"` // vless vmess trojan shadowsocks hysteria2 tuic wireguard socks http
+	Type string `json:"type"` // vless vmess trojan shadowsocks hysteria2 tuic wireguard mieru socks http
 
 	Server string `json:"server"`
 	Port   int    `json:"port"`
@@ -159,10 +160,19 @@ type Node struct {
 	Flow     string `json:"flow,omitempty"`     // xtls-rprx-vision
 	AlterID  int    `json:"alter_id,omitempty"` // vmess
 
-	Network     string `json:"network,omitempty"` // tcp ws grpc h2 httpupgrade
+	Network     string `json:"network,omitempty"` // tcp ws grpc h2 httpupgrade xhttp (xhttp — только amnezia-box)
 	Path        string `json:"path,omitempty"`
 	Host        string `json:"host,omitempty"`
 	ServiceName string `json:"service_name,omitempty"`
+
+	XHTTPMode  string          `json:"xhttp_mode,omitempty"`  // auto packet-up stream-up stream-one
+	XHTTPExtra json.RawMessage `json:"xhttp_extra,omitempty"` // остальные поля транспорта xhttp в формате ядра
+
+	// mieru (только amnezia-box); логин и пароль — Username, Password
+	MieruTransport string   `json:"mieru_transport,omitempty"` // TCP | UDP
+	ServerPorts    []string `json:"server_ports,omitempty"`    // диапазоны «2000-2010» вместо или вдобавок к Port
+	Multiplexing   string   `json:"multiplexing,omitempty"`
+	TrafficPattern string   `json:"traffic_pattern,omitempty"`
 
 	TLS         bool     `json:"tls,omitempty"`
 	SNI         string   `json:"sni,omitempty"`
@@ -253,6 +263,18 @@ type Group struct {
 type Subscription struct {
 	URL   string             `json:"url"`
 	Nodes []SubscriptionNode `json:"nodes"`
+	// UserAgent — каким заголовком запрашивать подписку; пусто — заголовок панели по умолчанию.
+	UserAgent string `json:"user_agent,omitempty"`
+	// Filter — какие узлы брать из подписки при обновлении; nil — все.
+	Filter *ImportFilter `json:"filter,omitempty"`
+}
+
+// ImportFilter — отбор узлов при импорте; пустое поле не ограничивает. Применяется в интерфейсе.
+type ImportFilter struct {
+	Types    []string `json:"types,omitempty"`
+	Networks []string `json:"networks,omitempty"`
+	Ports    string   `json:"ports,omitempty"` // «443, 8000-9000»
+	Name     string   `json:"name,omitempty"`  // части имени через запятую
 }
 
 // SubscriptionNode связывает имя узла из подписки с именем в настройках панели.
@@ -593,7 +615,7 @@ var badNameChars = regexp.MustCompile(`[,\n\r"]`)
 var ifaceNameRe = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,15}$`)
 
 // SupportedNodeTypes — типы узлов, которые умеет собирать панель.
-var SupportedNodeTypes = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "wireguard", "awg", "socks", "http", "iface"}
+var SupportedNodeTypes = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "wireguard", "awg", "mieru", "socks", "http", "iface"}
 
 // Validate проверяет настройки и возвращает список замечаний.
 func (s *Settings) Validate() []Issue {
@@ -638,10 +660,23 @@ func (s *Settings) Validate() []Issue {
 			case !ifaceNameRe.MatchString(n.BindInterface):
 				add("error", "узел «%s»: «%s» не похоже на имя интерфейса — до 15 символов: латинские буквы, цифры, «.», «_», «-», «+»", n.Name, n.BindInterface)
 			}
-		} else if n.Server == "" || n.Port <= 0 || n.Port > 65535 {
+		} else if n.Server == "" || n.Port < 0 || n.Port > 65535 || (n.Port == 0 && !(n.Type == "mieru" && len(n.ServerPorts) > 0)) {
 			add("error", "узел «%s»: укажите сервер и порт (1–65535)", n.Name)
 		}
+		if n.Network == "xhttp" && s.Core != CoreAmnezia {
+			add("error", "узел «%s»: транспорт xhttp работает только на ядре amnezia-box", n.Name)
+		}
 		switch n.Type {
+		case "mieru":
+			if s.Core != CoreAmnezia {
+				add("error", "узел «%s»: mieru работает только на ядре amnezia-box", n.Name)
+			}
+			if n.Username == "" || n.Password == "" {
+				add("error", "узел «%s»: нужны логин и пароль", n.Name)
+			}
+			if n.MieruTransport != "TCP" && n.MieruTransport != "UDP" {
+				add("error", "узел «%s»: транспорт mieru — TCP или UDP", n.Name)
+			}
 		case "vless", "vmess":
 			if n.UUID == "" {
 				add("error", "узел «%s»: нужен UUID", n.Name)

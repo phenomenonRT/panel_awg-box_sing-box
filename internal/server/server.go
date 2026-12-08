@@ -723,8 +723,22 @@ func normImport(r importer.Result) importer.Result {
 	return r
 }
 
+// Серверы подписок отдают разное в зависимости от User-Agent: ссылки, JSON sing-box, Clash и т. п.
+// Пустой user_agent — прежний заголовок панели; «auto» — перебрать и взять ответ с наибольшим числом узлов.
+const defaultSubAgent = "clash.meta corepanel"
+
+var autoSubAgents = []string{defaultSubAgent, "sing-box 1.15.0", "v2rayN/7.0"}
+
+type urlImport struct {
+	importer.Result
+	UserAgent string `json:"user_agent"` // каким заголовком получен ответ
+}
+
 func (s *Server) importURL(w http.ResponseWriter, r *http.Request) {
-	var in struct{ URL string }
+	var in struct {
+		URL       string
+		UserAgent string `json:"user_agent"`
+	}
 	if !decode(w, r, &in) {
 		return
 	}
@@ -738,26 +752,66 @@ func (s *Server) importURL(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
-	req.Header.Set("User-Agent", "clash.meta corepanel")
-	resp, err := (&http.Client{Transport: tr}).Do(req)
-	if err != nil {
-		fail(w, 502, "не удалось скачать подписку: "+err.Error())
-		return
+	agents := []string{strings.TrimSpace(in.UserAgent)}
+	switch agents[0] {
+	case "":
+		agents[0] = defaultSubAgent
+	case "auto":
+		agents = autoSubAgents
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		fail(w, 502, fmt.Sprintf("сервер подписки ответил %d", resp.StatusCode))
-		return
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	best, err := fetchSubscription(ctx, &http.Client{Transport: tr}, u.String(), agents)
 	if err != nil {
 		fail(w, 502, err.Error())
 		return
 	}
-	ok(w, normImport(importer.Parse(string(body))))
+	ok(w, best)
+}
+
+func fetchSubscription(ctx context.Context, c *http.Client, address string, agents []string) (urlImport, error) {
+	var best urlImport
+	var firstErr error
+	got := false
+	for _, agent := range agents {
+		res, err := fetchOnce(ctx, c, address, agent)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if !got || len(res.Nodes) > len(best.Nodes) {
+			best, got = urlImport{normImport(res), agent}, true
+		}
+	}
+	if !got {
+		return best, firstErr
+	}
+	return best, nil
+}
+
+func fetchOnce(ctx context.Context, c *http.Client, address, agent string) (importer.Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
+	if err != nil {
+		return importer.Result{}, err
+	}
+	req.Header.Set("User-Agent", agent)
+	resp, err := c.Do(req)
+	if err != nil {
+		return importer.Result{}, fmt.Errorf("не удалось скачать подписку: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return importer.Result{}, fmt.Errorf("сервер подписки ответил %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return importer.Result{}, err
+	}
+	return importer.Parse(string(body)), nil
 }
 
 func (s *Server) keygen(w http.ResponseWriter, r *http.Request) {

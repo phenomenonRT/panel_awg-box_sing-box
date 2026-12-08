@@ -2,10 +2,13 @@ import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, pw, lines
 import { get, post } from '../api.js';
 import * as st from '../state.js';
 import { loadAwgStates, awgBadge, delayClass } from '../awgstatus.js';
+import { pickNodes, applyFilter, coreSupports } from '../importfilter.js';
 
 const S = st.S;
-export const TYPES = [['vless', 'VLESS'], ['vmess', 'VMess'], ['trojan', 'Trojan'], ['shadowsocks', 'Shadowsocks'], ['hysteria2', 'Hysteria2'], ['tuic', 'TUIC'], ['wireguard', 'WireGuard'], ['awg', 'AmneziaWG'], ['socks', 'SOCKS5'], ['http', 'HTTP'], ['iface', 'Системный VPN (интерфейс)']];
+export const TYPES = [['vless', 'VLESS'], ['vmess', 'VMess'], ['trojan', 'Trojan'], ['shadowsocks', 'Shadowsocks'], ['hysteria2', 'Hysteria2'], ['tuic', 'TUIC'], ['wireguard', 'WireGuard'], ['awg', 'AmneziaWG'], ['mieru', 'Mieru'], ['socks', 'SOCKS5'], ['http', 'HTTP'], ['iface', 'Системный VPN (интерфейс)']];
 const TYPE_NAME = Object.fromEntries(TYPES);
+// Заголовок запроса подписки: от него зависит, какой конфиг отдаст сервер.
+const AGENTS = [['auto', 'Авто — где больше узлов'], ['clash.meta corepanel', 'clash.meta'], ['sing-box 1.15.0', 'sing-box'], ['v2rayN/7.0', 'v2rayN'], ['custom', 'Свой…']];
 const SS_METHODS = ['2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm', '2022-blake3-chacha20-poly1305', 'aes-128-gcm', 'aes-256-gcm', 'chacha20-ietf-poly1305', 'xchacha20-ietf-poly1305', 'none'];
 let ifList = [];
 // Выпадающий список интерфейсов: имя, состояние и адреса; текущее значение сохраняется, даже если интерфейса сейчас нет.
@@ -136,20 +139,40 @@ export default async function (root) {
   function redraw() { drawTable(); }
 
   // ---- импорт ----
-  const imp = { text: '', url: '' };
+  const imp = { text: '', url: '', agent: 'auto', custom: '' };
+  // Одинаковые причины собираются в одну строку: подписка может дать сотни ошибок.
+  function errorNote(errors) {
+    if (!errors.length) return null;
+    const byReason = new Map();
+    for (const e of errors) {
+      const i = e.indexOf(': ');
+      const reason = i < 0 ? e : e.slice(i + 2);
+      byReason.set(reason, (byReason.get(reason) || 0) + 1);
+    }
+    return note('err', h('b', 'Не удалось разобрать (' + errors.length + '):'),
+      h('ul', [...byReason].slice(0, 20).map(([r, c]) => h('li', { class: 'mono' }, r, c > 1 ? ' ×' + c : ''))));
+  }
+  // Один подходящий узел добавляется сразу, для нескольких открывается окно отбора.
+  async function choose(nodes) {
+    if (nodes.length === 1 && coreSupports(nodes[0], s.core)) return { nodes, filter: null };
+    return nodes.length ? pickNodes(nodes, s.core, TYPE_NAME) : { nodes: [], filter: null };
+  }
   const impRes = h('div');
-  function applyImport(r) {
-    const nodes = (r && r.nodes) || [], errors = (r && r.errors) || [];
+  async function applyImport(r) {
+    const errors = (r && r.errors) || [];
+    const picked = await choose((r && r.nodes) || []);
+    if (!picked) return;
+    const nodes = picked.nodes;
     const taken = takenNames();
     for (const n of nodes) { n.name = st.uniqueName(n.name || (n.server + ':' + n.port), taken); taken.add(n.name); s.nodes.push(n); }
     if (nodes.length) { st.touch(); redraw(); }
     clear(impRes).append(
       nodes.length ? note('ok', 'Добавлено узлов: ' + nodes.length + '. Не забудьте сохранить настройки.') : note('warn', 'Ни одного узла не распознано.'),
-      errors.length ? note('err', h('b', 'Не удалось разобрать (' + errors.length + '):'), h('ul', errors.map((e) => h('li', { class: 'mono' }, e)))) : null);
+      errorNote(errors));
   }
   const runImport = (btn, fn) => async () => {
     btn.disabled = true;
-    try { applyImport(await fn()); } catch (e) { toastErr(e); }
+    try { await applyImport(await fn()); } catch (e) { toastErr(e); }
     btn.disabled = false;
   };
   const subscriptionsBox = h('div');
@@ -163,11 +186,13 @@ export default async function (root) {
     const nodes = (r && r.nodes) || [], errors = (r && r.errors) || [];
     clear(impRes).append(
       nodes.length ? note('ok', 'Распознано узлов: ' + nodes.length + '.') : note('warn', 'Ни одного узла не распознано.'),
-      errors.length ? note('err', h('b', 'Не удалось разобрать (' + errors.length + '):'), h('ul', errors.map((e) => h('li', { class: 'mono' }, e)))) : null);
+      errorNote(errors));
   }
   function mergeSubscription(sub, result) {
-    const incoming = (result && result.nodes) || [], errors = (result && result.errors) || [];
-    if (!incoming.length) throw new Error('подписка не содержит распознанных узлов');
+    const all = (result && result.nodes) || [], errors = (result && result.errors) || [];
+    if (!all.length) throw new Error('подписка не содержит распознанных узлов');
+    const incoming = applyFilter(all, sub.filter, s.core);
+    if (!incoming.length) throw new Error('под фильтр подписки не подходит ни один узел');
 
     const refs = Array.isArray(sub.nodes) ? sub.nodes : [];
     const tracked = new Set(refs.map((ref) => ref.node_name));
@@ -204,7 +229,7 @@ export default async function (root) {
     }
 
     // При частично разобранной подписке сохраняем узлы, которые могли не попасть в ответ из-за ошибки.
-    const retained = errors.length ? oldNodes.filter((n) => !matched.has(n.name)) : [];
+    const retained = errors.length ? oldNodes.filter((n) => !matched.has(n.name) && applyFilter([n], sub.filter, s.core).length) : [];
     const retainedNames = new Set(retained.map((n) => n.name));
     sub.nodes = [
       ...(errors.length ? refs.filter((ref) => retainedNames.has(ref.node_name)) : []),
@@ -226,6 +251,7 @@ export default async function (root) {
     subscriptionsBox.append(h('div', { class: 'stack' }, list.map((sub, i) => h('div', { class: 'row', style: 'align-items:center;gap:8px' },
       h('span', { class: 'mono small grow', style: 'overflow-wrap:anywhere' }, sub.url),
       h('span', { class: 'small mute nowrap' }, (sub.nodes || []).length + ' узлов'),
+      sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), sub.filter.ports, sub.filter.name].filter(Boolean).join(' · ') }, 'фильтр') : null,
       h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить URL; узлы останутся в списке', onclick: async () => {
         if (!(await confirmBox('Убрать URL подписки? Импортированные узлы останутся в списке и станут обычными узлами.'))) return;
         s.subscriptions.splice(i, 1); st.touch(); drawSubscriptions();
@@ -237,10 +263,14 @@ export default async function (root) {
     if ((s.subscriptions || []).some((sub) => sub.url === url)) { toast('Эта подписка уже сохранена', 'warn'); return; }
     subscriptionsBusy = true; drawSubscriptions();
     try {
-      const result = await post('api/import/url', { url });
-      const nodes = (result && result.nodes) || [];
+      const agent = imp.agent === 'custom' ? imp.custom.trim() : imp.agent;
+      const result = await post('api/import/url', { url, user_agent: agent });
+      const found = (result && result.nodes) || [];
       showSubscriptionResult(result);
-      if (!nodes.length) { toast('В подписке нет распознанных узлов', 'warn'); return; }
+      if (!found.length) { toast('В подписке нет распознанных узлов', 'warn'); return; }
+      const picked = await choose(found);
+      if (!picked) return;
+      const nodes = picked.nodes;
 
       const trackedElsewhere = new Set((s.subscriptions || []).flatMap((sub) => (sub.nodes || []).map((n) => n.node_name)));
       const taken = takenNames();
@@ -256,7 +286,8 @@ export default async function (root) {
         refs.push({ source_name: sourceName, node_name: nodeName });
         taken.add(nodeName); claimed.add(nodeName);
       }
-      s.subscriptions.push({ url, nodes: refs });
+      // запоминаем заголовок, которым получен ответ: при обновлении формат и имена узлов не поменяются
+      s.subscriptions.push({ url, nodes: refs, user_agent: result.user_agent, filter: picked.filter || undefined });
       st.touch(); redraw(); drawSubscriptions();
       toast('Подписка добавлена: ' + refs.length + ' узлов. Сохраните настройки.', 'ok');
     } catch (e) { toastErr(e); }
@@ -270,7 +301,7 @@ export default async function (root) {
     let updated = 0;
     for (const sub of list) {
       try {
-        const result = await post('api/import/url', { url: sub.url });
+        const result = await post('api/import/url', { url: sub.url, user_agent: sub.user_agent || '' });
         const merged = mergeSubscription(sub, result);
         updated += merged.count;
         if (merged.errors.length) failures.push(sub.url + ': часть строк не разобрана (' + merged.errors.length + ')');
@@ -288,6 +319,8 @@ export default async function (root) {
   const fileIn = h('input', { type: 'file', accept: '.conf,.txt,.json,text/plain,application/json', 'aria-label': 'Файл конфигурации', onchange: async (e) => { const f = e.target.files[0]; if (f) { ta.value = imp.text = await f.text(); e.target.value = ''; } } });
   const urlIn = txt(imp, 'url', { ph: 'https://example.com/sub?token=…' });
   const bAddSubscription = h('button', { class: 'btn' }, 'Добавить подписку');
+  const customAgent = h('div', { hidden: true }, field('Свой заголовок', txt(imp, 'custom', { ph: 'Happ/1.0' })));
+  const agentSel = sel(imp, 'agent', AGENTS, { onchange: () => { customAgent.hidden = imp.agent !== 'custom'; } });
   bAddSubscription.onclick = addSubscription;
   const bRefreshSubscriptions = h('button', { class: 'btn primary' }, 'Обновить подписки');
   bRefreshSubscriptions.onclick = refreshSubscriptions;
@@ -300,6 +333,7 @@ export default async function (root) {
       field('Ссылки, подписка или WireGuard-конфиг', ta, 'Можно вставить несколько ссылок по одной в строке, содержимое подписки (base64) или текст файла .conf; для AmneziaWG — также JSON с endpoint типа awg (бэкап другой панели или секция endpoints из конфига sing-box).'),
       h('div', { class: 'row', style: 'margin-bottom:12px' }, bText, fileIn),
       h('div', { class: 'row', style: 'align-items:flex-end' }, h('div', { class: 'grow', style: 'min-width:220px' }, field('Подписка по URL', urlIn)), h('div', { style: 'margin-bottom:10px' }, bAddSubscription)),
+      fgrid(field('Заголовок запроса (User-Agent)', agentSel, 'Сервер подписки может отдавать разные конфиги в зависимости от этого заголовка. «Авто» пробует несколько и берёт ответ, где распознано больше узлов.'), customAgent),
       impRes,
       h('div', { class: 'row', style: 'margin-top:12px' }, h('h3', { class: 'grow' }, 'Сохранённые подписки'), bRefreshSubscriptions),
       subscriptionsBox, subscriptionsResult));
@@ -328,7 +362,7 @@ export default async function (root) {
           d.name = (d.name || '').trim();
           if (!d.name) { toast('Укажите имя узла', 'err'); return false; }
           if (d.type === 'iface') { d.server = ''; d.port = 0; d.detour = ''; if (!d.bind_interface) { toast('Выберите интерфейс VPN', 'err'); return false; } }
-          else if (!d.server || !(d.port > 0 && d.port <= 65535)) { toast('Укажите сервер и порт (1–65535)', 'err'); return false; }
+          else if (!d.server || !((d.port > 0 && d.port <= 65535) || (d.type === 'mieru' && (d.server_ports || []).length))) { toast('Укажите сервер и порт (1–65535)', 'err'); return false; }
           const taken = takenNames(); if (orig) taken.delete(orig.name);
           if (taken.has(d.name)) { toast('Имя «' + d.name + '» уже занято', 'err'); return false; }
           if (!isNew) { st.renameRef(orig.name, d.name); s.nodes[idx] = d; } else s.nodes.push(d);
@@ -351,6 +385,7 @@ function defaults(d) {
   if (d.type === 'http') d.port = 8080;
   if (d.type === 'shadowsocks') d.method = d.method || '2022-blake3-aes-128-gcm';
   if (d.type === 'hysteria2') d.port = 443;
+  if (d.type === 'mieru') d.mieru_transport = d.mieru_transport || 'TCP';
 }
 
 async function keygen(kind) { return post('api/keygen', { kind }); }
@@ -395,6 +430,12 @@ function nodeForm(d, rebuild) {
     out.append(fgrid(uuidField(), field('Пароль', pw(d, 'password')),
       field('Контроль перегрузки', sel(d, 'congestion', [['', 'по умолчанию'], 'bbr', 'cubic', 'new_reno'])),
       field('Режим UDP relay', sel(d, 'udp_relay_mode', [['', 'по умолчанию'], 'native', 'quic']))));
+  } else if (t === 'mieru') {
+    out.append(S.settings.core === 'amnezia' ? '' : note('warn', 'Mieru работает только на ядре amnezia-box.'),
+      fgrid(field('Логин', txt(d, 'username')), field('Пароль', pw(d, 'password')),
+        field('Транспорт', sel(d, 'mieru_transport', ['TCP', 'UDP'])),
+        field('Диапазоны портов', csv(d, 'server_ports', { ph: '2000-2010' }), 'Вместо порта или вдобавок к нему.'),
+        field('Мультиплексирование', sel(d, 'multiplexing', [['', 'по умолчанию'], 'MULTIPLEXING_OFF', 'MULTIPLEXING_LOW', 'MULTIPLEXING_MIDDLE', 'MULTIPLEXING_HIGH']))));
   } else if (t === 'socks' || t === 'http') {
     out.append(fgrid(field('Логин', txt(d, 'username')), field('Пароль', pw(d, 'password'))));
   } else if (t === 'awg') {
@@ -449,9 +490,10 @@ function nodeForm(d, rebuild) {
   if (['vless', 'vmess', 'trojan'].includes(t)) {
     const net = d.network || 'tcp';
     out.append(sec('Транспорт', fgrid(
-      field('Сеть', sel(d, 'network', [['', 'tcp'], 'ws', 'grpc', 'h2', 'httpupgrade'], { onchange: rebuild }), null),
-      ['ws', 'h2', 'httpupgrade'].includes(net) ? field('Path', txt(d, 'path', { ph: '/' })) : null,
-      ['ws', 'h2', 'httpupgrade'].includes(net) ? field('Host', txt(d, 'host')) : null,
+      field('Сеть', sel(d, 'network', [['', 'tcp'], 'ws', 'grpc', 'h2', 'httpupgrade', 'xhttp'], { onchange: rebuild }), net === 'xhttp' ? 'xhttp работает только на ядре amnezia-box.' : null),
+      net === 'xhttp' ? field('Режим xhttp', sel(d, 'xhttp_mode', [['', 'auto'], 'packet-up', 'stream-up', 'stream-one'])) : null,
+      ['ws', 'h2', 'httpupgrade', 'xhttp'].includes(net) ? field('Path', txt(d, 'path', { ph: '/' })) : null,
+      ['ws', 'h2', 'httpupgrade', 'xhttp'].includes(net) ? field('Host', txt(d, 'host')) : null,
       net === 'grpc' ? field('Имя сервиса gRPC', txt(d, 'service_name')) : null)));
   }
   const forced = ['trojan', 'hysteria2', 'tuic'].includes(t);

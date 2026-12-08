@@ -29,6 +29,9 @@ func Parse(text string) Result {
 		res.Errors = append(res.Errors, "пустой ввод")
 		return res
 	}
+	if r, ok := parseSingboxJSON(jsonText(text)); ok {
+		return r
+	}
 	if (strings.HasPrefix(text, "[") || strings.HasPrefix(text, "{")) && strings.Contains(text, `"awg"`) {
 		nodes, err := ParseAWGJSON(text)
 		if err != nil {
@@ -117,6 +120,8 @@ func ParseLink(link string) (model.Node, error) {
 		return parseSocks(link)
 	case "wireguard", "wg":
 		return parseWGLink(link)
+	case "mierus":
+		return parseMieru(link)
 	}
 	return model.Node{}, fmt.Errorf("протокол «%s» не поддерживается", link[:i])
 }
@@ -178,6 +183,8 @@ func normNetwork(t string) (string, error) {
 		return "h2", nil
 	case "httpupgrade":
 		return "httpupgrade", nil
+	case "xhttp", "splithttp":
+		return "xhttp", nil
 	}
 	return "", fmt.Errorf("транспорт «%s» не поддерживается панелью (можно добавить через «Дополнительно»)", t)
 }
@@ -195,6 +202,11 @@ func applyTransportTLS(n *model.Node, q url.Values) error {
 		n.ServiceName = q.Get("serviceName")
 		if n.ServiceName == "" {
 			n.ServiceName = q.Get("service_name")
+		}
+	}
+	if net == "xhttp" {
+		if err := applyXHTTP(n, q.Get("mode"), q.Get("extra")); err != nil {
+			return err
 		}
 	}
 	switch strings.ToLower(q.Get("security")) {
@@ -276,6 +288,11 @@ func parseVMess(link string) (model.Node, error) {
 	if net == "grpc" {
 		n.ServiceName = n.Path
 		n.Path = ""
+	}
+	if net == "xhttp" {
+		if err := applyXHTTP(&n, str("type"), str("extra")); err != nil {
+			return n, err
+		}
 	}
 	if t := str("tls"); t == "tls" {
 		n.TLS = true
