@@ -537,7 +537,7 @@ func sbTLS(n model.Node) *O {
 		alpn = []string{"h3"}
 	}
 	t.Opt("alpn", alpn)
-	if n.Type == "vless" || n.Type == "vmess" || n.Type == "trojan" {
+	if n.Type == "vless" || n.Type == "vmess" || n.Type == "trojan" || n.Type == "anytls" {
 		fp := n.Fingerprint
 		if fp == "" && n.Reality {
 			fp = "chrome"
@@ -580,6 +580,8 @@ func sbTransport(n model.Node) *O {
 		return t.Opt("path", n.Path)
 	case "httpupgrade":
 		return NewO().Set("type", "httpupgrade").Opt("host", n.Host).Opt("path", n.Path)
+	case "quic":
+		return NewO().Set("type", "quic")
 	case "xhttp":
 		t := NewO().Set("type", "xhttp").Set("mode", orDefault(n.XHTTPMode, "auto")).Opt("host", n.Host).Opt("path", n.Path)
 		var extra map[string]any
@@ -629,7 +631,7 @@ func sbNode(s *model.Settings, p *plan, n model.Node) *O {
 	case "shadowsocks":
 		o.Set("type", "shadowsocks")
 		srv()
-		o.Set("method", n.Method).Set("password", n.Password)
+		o.Set("method", n.Method).Set("password", n.Password).Opt("plugin", n.Plugin).Opt("plugin_opts", n.PluginOpts)
 	case "hysteria2":
 		o.Set("type", "hysteria2")
 		srv()
@@ -645,6 +647,10 @@ func sbNode(s *model.Settings, p *plan, n model.Node) *O {
 			Set("congestion_control", orDefault(n.Congestion, "bbr")).
 			Set("udp_relay_mode", orDefault(n.UDPRelayMode, "native")).
 			Set("tls", sbTLS(n))
+	case "anytls":
+		o.Set("type", "anytls")
+		srv()
+		o.Set("password", n.Password).Set("tls", sbTLS(n))
 	case "hysteria":
 		o.Set("type", "hysteria")
 		srv()

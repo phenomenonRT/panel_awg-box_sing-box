@@ -128,6 +128,12 @@ func ParseLink(link string) (model.Node, error) {
 		return parseSSH(link)
 	case "snell":
 		return parseSnell(link)
+	case "anytls":
+		return parseAnyTLS(link)
+	case "http", "https":
+		return parseHTTPProxy(link)
+	case "naive", "naive+https", "naive+quic", "tt", "trusttunnel":
+		return model.Node{}, fmt.Errorf("протокол «%s» не поддерживается: его нет в сборке ядра", link[:i])
 	}
 	return model.Node{}, fmt.Errorf("протокол «%s» не поддерживается", link[:i])
 }
@@ -191,6 +197,8 @@ func normNetwork(t string) (string, error) {
 		return "httpupgrade", nil
 	case "xhttp", "splithttp":
 		return "xhttp", nil
+	case "quic":
+		return "quic", nil
 	}
 	return "", fmt.Errorf("транспорт «%s» не поддерживается панелью (можно добавить через «Дополнительно»)", t)
 }
@@ -200,6 +208,9 @@ func applyTransportTLS(n *model.Node, q url.Values) error {
 	net, err := normNetwork(q.Get("type"))
 	if err != nil {
 		return err
+	}
+	if net == "tcp" && strings.EqualFold(q.Get("headerType"), "http") {
+		net = "h2"
 	}
 	n.Network = net
 	n.Host = q.Get("host")
@@ -287,6 +298,9 @@ func parseVMess(link string) (model.Node, error) {
 	net, err := normNetwork(str("net"))
 	if err != nil {
 		return n, err
+	}
+	if net == "tcp" && str("type") == "http" {
+		net = "h2"
 	}
 	n.Network = net
 	n.Host = str("host")
@@ -384,10 +398,13 @@ func parseSS(link string) (model.Node, error) {
 	if err != nil {
 		return model.Node{}, fmt.Errorf("неверный порт")
 	}
-	if q, _ := url.ParseQuery(query); q.Get("plugin") != "" {
-		return model.Node{}, fmt.Errorf("плагины shadowsocks (%s) не поддерживаются", strings.SplitN(q.Get("plugin"), ";", 2)[0])
+	// в значении плагина «;» разделяет параметры, а url.ParseQuery такие значения отбрасывает
+	q, _ := url.ParseQuery(strings.ReplaceAll(query, ";", "%3B"))
+	plugin, opts, err := ssPlugin(q.Get("plugin"))
+	if err != nil {
+		return model.Node{}, err
 	}
-	n := model.Node{Type: "shadowsocks", Server: host, Port: port, Method: userinfo[:ci], Password: userinfo[ci+1:], UDP: true, Name: strings.TrimSpace(name)}
+	n := model.Node{Type: "shadowsocks", Server: host, Port: port, Method: userinfo[:ci], Password: userinfo[ci+1:], UDP: true, Name: strings.TrimSpace(name), Plugin: plugin, PluginOpts: opts}
 	if n.Name == "" {
 		n.Name = fmt.Sprintf("%s:%d", host, port)
 	}

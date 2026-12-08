@@ -47,7 +47,12 @@ export function pickNodes(nodes, core, typeNames) {
   const chosen = () => usable.filter((n) => !offTypes.has(n.type) && !offNets.has(netOf(n)) && matches(n, { ports: f.ports, name: f.name }));
 
   const total = h('p', { style: 'margin:8px 0 0' });
-  const paint = () => clear(total).append(h('b', 'Будет добавлено: ' + chosen().length + ' из ' + nodes.length));
+  const preview = h('ul', { class: 'small', style: 'max-height:180px;overflow:auto;margin:6px 0 0' });
+  const paint = () => {
+    const list = chosen();
+    clear(total).append(h('b', 'Будет добавлено: ' + list.length + ' из ' + nodes.length));
+    clear(preview).append(...list.slice(0, 200).map((n) => h('li', n.name, ' ', h('span', { class: 'mute' }, (typeNames[n.type] || n.type) + (n.port ? ' · ' + n.port : '')))));
+  };
   const boxes = (title, map, off, label) => (map.size < 2 ? null : h('div', { style: 'margin-bottom:10px' }, h('h3', title),
     h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px 16px' }, [...map].map(([k, c]) => h('label', { class: 'row', style: 'gap:6px' },
       h('input', { type: 'checkbox', checked: true, onchange: (e) => { if (e.target.checked) off.delete(k); else off.add(k); paint(); } }),
@@ -60,7 +65,7 @@ export function pickNodes(nodes, core, typeNames) {
     boxes('Транспорт', nets, offNets, (k) => k),
     fgrid(field('Порты', input('ports', '443, 8000-9000'), 'Через запятую, можно диапазоны. Пусто — любые.'),
       field('Имя содержит', input('name', 'NL, DE'), 'Части имени через запятую: подойдёт любая. Пусто — любые.')),
-    total);
+    total, preview);
   paint();
 
   return new Promise((resolve) => {

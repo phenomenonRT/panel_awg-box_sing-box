@@ -64,7 +64,7 @@ func TestParseSingboxJSON(t *testing.T) {
 	 {"type":"vless","tag":"a","server":"a.example","server_port":443,"uuid":"u","tls":{"enabled":true,"server_name":"s","reality":{"enabled":true,"public_key":"k","short_id":"01"},"utls":{"enabled":true,"fingerprint":"chrome"}},"transport":{"type":"grpc","service_name":"svc"}},
 	 {"type":"trojan","tag":"b","server":"b.example","server_port":8443,"password":"p","transport":{"type":"ws","path":"/w","headers":{"Host":"h.example"}}},
 	 {"type":"mieru","tag":"c","server":"c.example","server_ports":["2000-2010"],"transport":"UDP","username":"u","password":"p"},
-	 {"type":"anytls","tag":"d","server":"d.example","server_port":22},
+	 {"type":"tor","tag":"d","server":"d.example","server_port":22},
 	 {"type":"naive","tag":"e","server":"e.example","server_port":443}],
 	 "endpoints":[{"type":"wireguard","tag":"w","address":["10.0.0.2/32"],"private_key":"k","peers":[{"address":"w.example","port":51820,"public_key":"p","allowed_ips":["0.0.0.0/0"]}]}]}`)
 	var names []string
@@ -99,6 +99,31 @@ func TestParseHysteriaSSHSnell(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{`"auth_str": "secret"`, `"obfs": "o"`, `"up_mbps": 20`, `"type": "ssh"`, `"user": "user"`, `"type": "snell"`, `"version": 4`, `"psk": "psk"`, `"obfs_host": "bing.com"`} {
+		if !strings.Contains(res.Config, want) {
+			t.Errorf("в конфиге нет %s", want)
+		}
+	}
+}
+
+func TestParseOtherLinks(t *testing.T) {
+	r := Parse("anytls://secret@a.example:8443?sni=s.example#a\n" +
+		"ss://YWVzLTI1Ni1nY206cGFzcw@b.example:8388/?plugin=obfs-local%3Bobfs%3Dhttp%3Bobfs-host%3Dbing.com#b\n" +
+		"ss://YWVzLTI1Ni1nY206cGFzcw@c.example:8388/?plugin=simple-obfs;obfs=tls#c\n" +
+		"https://user:pass@d.example:8443#d\n" +
+		"vless://11111111-1111-1111-1111-111111111111@e.example:80?type=tcp&headerType=http&host=h.example#e\n" +
+		"trojan://p@f.example:443?type=quic#f\n" +
+		"https://t.me/channel\n" +
+		"naive+https://u:p@g.example:443#g")
+	if len(r.Nodes) != 6 || len(r.Errors) != 2 {
+		t.Fatalf("%d %v", len(r.Nodes), r.Errors)
+	}
+	set := model.Default()
+	set.Nodes = r.Nodes
+	res, err := gen.Singbox(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"type": "anytls"`, `"plugin": "obfs-local"`, `"plugin_opts": "obfs=http;obfs-host=bing.com"`, `"plugin_opts": "obfs=tls"`, `"type": "quic"`, `"h.example"`} {
 		if !strings.Contains(res.Config, want) {
 			t.Errorf("в конфиге нет %s", want)
 		}

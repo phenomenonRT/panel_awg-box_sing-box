@@ -148,7 +148,7 @@ type LocalDomain struct {
 // Node — один исходящий узел (прокси или VPN).
 type Node struct {
 	Name string `json:"name"`
-	Type string `json:"type"` // vless vmess trojan shadowsocks hysteria2 tuic wireguard mieru hysteria ssh snell socks http
+	Type string `json:"type"` // vless vmess trojan shadowsocks hysteria2 tuic wireguard mieru hysteria ssh snell anytls socks http
 
 	Server string `json:"server"`
 	Port   int    `json:"port"`
@@ -160,7 +160,7 @@ type Node struct {
 	Flow     string `json:"flow,omitempty"`     // xtls-rprx-vision
 	AlterID  int    `json:"alter_id,omitempty"` // vmess
 
-	Network     string `json:"network,omitempty"` // tcp ws grpc h2 httpupgrade xhttp (xhttp — только amnezia-box)
+	Network     string `json:"network,omitempty"` // tcp ws grpc h2 httpupgrade quic xhttp (xhttp — только amnezia-box)
 	Path        string `json:"path,omitempty"`
 	Host        string `json:"host,omitempty"`
 	ServiceName string `json:"service_name,omitempty"`
@@ -173,6 +173,10 @@ type Node struct {
 	ServerPorts    []string `json:"server_ports,omitempty"`    // диапазоны «2000-2010» вместо или вдобавок к Port
 	Multiplexing   string   `json:"multiplexing,omitempty"`
 	TrafficPattern string   `json:"traffic_pattern,omitempty"`
+
+	// shadowsocks: плагин SIP003
+	Plugin     string `json:"plugin,omitempty"` // obfs-local | v2ray-plugin
+	PluginOpts string `json:"plugin_opts,omitempty"`
 
 	// ssh: Username, Password и/или PrivateKey
 	HostKey []string `json:"host_key,omitempty"`
@@ -622,7 +626,7 @@ var badNameChars = regexp.MustCompile(`[,\n\r"]`)
 var ifaceNameRe = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,15}$`)
 
 // SupportedNodeTypes — типы узлов, которые умеет собирать панель.
-var SupportedNodeTypes = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "wireguard", "awg", "mieru", "hysteria", "ssh", "snell", "socks", "http", "iface"}
+var SupportedNodeTypes = []string{"vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "wireguard", "awg", "mieru", "hysteria", "ssh", "snell", "anytls", "socks", "http", "iface"}
 
 // Validate проверяет настройки и возвращает список замечаний.
 func (s *Settings) Validate() []Issue {
@@ -706,7 +710,7 @@ func (s *Settings) Validate() []Issue {
 			if n.UUID == "" {
 				add("error", "узел «%s»: нужен UUID", n.Name)
 			}
-		case "trojan", "hysteria2":
+		case "trojan", "hysteria2", "anytls":
 			if n.Password == "" {
 				add("error", "узел «%s»: нужен пароль", n.Name)
 			}

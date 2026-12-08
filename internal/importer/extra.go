@@ -216,6 +216,60 @@ func parseSnell(link string) (model.Node, error) {
 	return n, nil
 }
 
+// ssPlugin разбирает «имя;параметры» SIP003; ядро умеет obfs-local и v2ray-plugin.
+func ssPlugin(v string) (name, opts string, err error) {
+	name, opts, _ = strings.Cut(v, ";")
+	switch name {
+	case "", "obfs-local", "v2ray-plugin":
+		return name, opts, nil
+	case "simple-obfs":
+		return "obfs-local", opts, nil
+	}
+	return "", "", fmt.Errorf("плагин shadowsocks «%s» не поддерживается", name)
+}
+
+// parseAnyTLS — anytls://пароль@сервер:порт?sni=…&insecure=1
+func parseAnyTLS(link string) (model.Node, error) {
+	u, err := url.Parse(link)
+	if err != nil {
+		return model.Node{}, fmt.Errorf("неверная ссылка")
+	}
+	host, port, err := hostPort(u, 443)
+	if err != nil {
+		return model.Node{}, err
+	}
+	n := model.Node{Type: "anytls", Server: host, Port: port, UDP: true}
+	if u.User != nil {
+		n.Password = u.User.Username()
+	}
+	if n.Password == "" {
+		return n, fmt.Errorf("не указан пароль")
+	}
+	if err := applyTransportTLS(&n, u.Query()); err != nil {
+		return n, err
+	}
+	n.Network, n.TLS = "", true
+	n.Name = fragName(u, host, port)
+	return n, nil
+}
+
+// parseHTTPProxy — http(s)://логин:пароль@сервер:порт. Только с логином, портом и без пути: иначе это
+// обычный веб-адрес (например, ссылка на канал в теле подписки), а не прокси.
+func parseHTTPProxy(link string) (model.Node, error) {
+	u, err := url.Parse(link)
+	if err != nil || u.User == nil || u.Port() == "" || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" {
+		return model.Node{}, fmt.Errorf("это веб-адрес, а не прокси: подписку добавляют по URL отдельно")
+	}
+	host, port, err := hostPort(u, 0)
+	if err != nil {
+		return model.Node{}, err
+	}
+	pw, _ := u.User.Password()
+	n := model.Node{Type: "http", Server: host, Port: port, Username: u.User.Username(), Password: pw, TLS: strings.EqualFold(u.Scheme, "https")}
+	n.Name = fragName(u, host, port)
+	return n, nil
+}
+
 // jsonText возвращает сам текст, а для подписки в base64 — раскодированный JSON.
 func jsonText(text string) string {
 	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
@@ -299,15 +353,17 @@ func singboxNode(typ string, m jmap) (model.Node, error) {
 		n.Flow = jStr(m["flow"])
 	case "vmess":
 		n.Method, n.AlterID = firstNonEmpty(jStr(m["security"]), "auto"), jInt(m["alter_id"])
-	case "trojan", "socks", "http":
+	case "trojan", "anytls", "socks", "http":
 		if v := jStr(m["version"]); typ == "socks" && v != "" && v != "5" {
 			return n, fmt.Errorf("поддерживается только SOCKS5")
 		}
 	case "shadowsocks":
 		n.Method = jStr(m["method"])
-		if jStr(m["plugin"]) != "" {
-			return n, fmt.Errorf("плагины shadowsocks не поддерживаются")
+		name, _, err := ssPlugin(jStr(m["plugin"]))
+		if err != nil {
+			return n, err
 		}
+		n.Plugin, n.PluginOpts = name, jStr(m["plugin_opts"])
 	case "hysteria2":
 		n.UpMbps, n.DownMbps = jInt(m["up_mbps"]), jInt(m["down_mbps"])
 		o := jObj(m["obfs"])

@@ -319,7 +319,7 @@ func activeNodes(s *model.Settings) []model.Node {
 
 func hasTLS(n model.Node) bool {
 	switch n.Type {
-	case "trojan", "hysteria", "hysteria2", "tuic":
+	case "trojan", "hysteria", "hysteria2", "tuic", "anytls":
 		return true
 	}
 	return n.TLS || n.Reality
