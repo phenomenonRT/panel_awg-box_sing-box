@@ -106,12 +106,14 @@ export default async function (root) {
     return bits;
   }
 
+  let query = '';
+  const searchBox = h('input', { type: 'search', hidden: true, placeholder: 'Поиск по имени, серверу, типу', 'aria-label': 'Поиск узлов', style: 'margin-bottom:8px', oninput: (e) => { query = e.target.value.trim().toLowerCase(); drawTable(); } });
   function drawTable() {
     clear(tableBox);
     if (!s.nodes.length) { tableBox.append(h('div', { class: 'empty' }, 'Узлов пока нет. Добавьте подписку или ссылки в поле выше.')); return; }
     tableBox.append(h('div', { class: 'tw' }, h('table', { class: 'nodes' },
       h('thead', h('tr', h('th', 'Вкл'), h('th', 'Узел'), h('th', 'Пинг'), h('th', ''))),
-      h('tbody', s.nodes.map((n, i) => h('tr', { class: n.disabled ? 'off' : '' },
+      h('tbody', s.nodes.map((n, i) => (query && !(n.name + ' ' + n.server + ' ' + n.type).toLowerCase().includes(query) ? null : h('tr', { class: n.disabled ? 'off' : '' },
         h('td', h('input', { type: 'checkbox', checked: !n.disabled, 'aria-label': 'Включить ' + n.name, onchange: (e) => { n.disabled = !e.target.checked; st.touch(); drawTable(); } })),
         h('td', h('div', { class: 'nb' }, n.name), h('div', { class: 'small mute' }, nodeMeta(n))),
         h('td', { class: 'nowrap' }, pingCell(n)),
@@ -119,7 +121,7 @@ export default async function (root) {
           n.type === 'iface' && S.system && S.system.platform && S.system.platform.os === 'openwrt' ? h('button', { class: 'btn sm', disabled: busyInterfaceRestart.has(n.bind_interface), title: 'Перезапустить интерфейс через OpenWrt netifd, не перезапуская ядро', 'aria-label': 'Перезапустить интерфейс ' + n.bind_interface, onclick: () => restartInterface(n) }, busyInterfaceRestart.has(n.bind_interface) ? 'Перезапуск…' : '↻ Интерфейс') : null, ' ',
           h('button', { class: 'btn sm', onclick: () => editNode(i) }, 'Изменить'), ' ',
           h('button', { class: 'btn sm', title: 'Дублировать', onclick: () => dup(i) }, '⧉'), ' ',
-          h('button', { class: 'btn sm danger', 'aria-label': 'Удалить ' + n.name, onclick: () => del(i) }, '✕'))))))));
+          h('button', { class: 'btn sm danger', 'aria-label': 'Удалить ' + n.name, onclick: () => del(i) }, '✕')))))))));
   }
   function takenNames() { return new Set([...s.nodes.map((n) => n.name), ...s.groups.map((g) => g.name)]); }
   function dup(i) {
@@ -137,7 +139,7 @@ export default async function (root) {
     s.nodes.splice(i, 1); st.pruneRefs(); st.touch(); redraw();
   }
   const count = h('span', { class: 'mute small' });
-  function redraw() { count.textContent = 'Узлов: ' + s.nodes.length; drawTable(); }
+  function redraw() { searchBox.hidden = s.nodes.length <= 8; count.textContent = 'Узлов: ' + s.nodes.length; drawTable(); }
 
   // ---- импорт ----
   const imp = { text: '', url: '', agent: 'auto', custom: '' };
@@ -254,10 +256,27 @@ export default async function (root) {
       h('span', { class: 'mono small grow', style: 'overflow-wrap:anywhere' }, sub.url),
       h('span', { class: 'small mute nowrap' }, (sub.nodes || []).length + ' узлов'),
       sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), sub.filter.ports, sub.filter.name].filter(Boolean).join(' · ') }, 'фильтр') : null,
+      h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Изменить, какие узлы подписки оставлять', onclick: () => editFilter(sub) }, 'Фильтр…'),
       h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить URL; узлы останутся в списке', onclick: async () => {
         if (!(await confirmBox('Убрать URL подписки? Импортированные узлы останутся в списке и станут обычными узлами.'))) return;
         s.subscriptions.splice(i, 1); st.touch(); drawSubscriptions();
       } }, 'Удалить')))));
+  }
+  // Смена фильтра сохранённой подписки: список скачивается заново, узлы пересобираются по новому отбору.
+  async function editFilter(sub) {
+    subscriptionsBusy = true; drawSubscriptions();
+    try {
+      const result = await post('api/import/url', { url: sub.url, user_agent: sub.user_agent || '' });
+      const all = (result && result.nodes) || [];
+      if (!all.length) throw new Error('подписка не содержит распознанных узлов');
+      const picked = await pickNodes(all, s.core, TYPE_NAME, sub.filter || null, 'Какие узлы подписки оставлять');
+      if (!picked) return;
+      sub.filter = picked.filter || undefined;
+      const m = mergeSubscription(sub, result);
+      st.pruneRefs(); st.touch(); redraw();
+      toast('Фильтр применён, узлов подписки: ' + m.count + '. Сохраните настройки.', 'ok');
+    } catch (e) { toastErr(e); }
+    finally { subscriptionsBusy = false; drawSubscriptions(); }
   }
   async function addSubscription() {
     const url = imp.url.trim();
@@ -377,6 +396,7 @@ export default async function (root) {
         h('button', { type: 'button', class: 'btn', onclick: () => editNode(-1) }, 'Вручную…'), fileIn),
       impRes),
     h('div', { class: 'row', style: 'margin:14px 0 8px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Узлы'), count),
+    searchBox,
     tableBox,
     h('div', { class: 'card', style: 'margin-top:14px' },
       h('div', { class: 'row' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Сохранённые подписки'), bRefreshSubscriptions),
@@ -493,7 +513,7 @@ function nodeForm(d, rebuild) {
         field('Версия', h('select', { onchange: (e) => { d.snell_version = Number(e.target.value); st.touch(); rebuild(); } }, [4, 6].map((v) => h('option', { value: v, selected: v === d.snell_version }, String(v))))),
         field('Ключ пользователя', pw(d, 'snell_userkey'), 'Только если сервер этого требует.'),
         d.snell_version === 6 ? field('Режим', sel(d, 'snell_mode', [['', 'по умолчанию'], 'default', 'unshaped', 'unsafe-raw']))
-          : field('Обфускация', sel(d, 'obfs', [['', 'нет'], 'http', 'tls'])),
+          : field('Обфускация', sel(d, 'obfs', [['', 'нет'], 'http'])),
         d.snell_version === 6 ? null : field('Хост обфускации', txt(d, 'host'))));
   } else if (t === 'mieru') {
     out.append(S.settings.core === 'amnezia' ? '' : note('warn', 'Mieru работает только на ядре amnezia-box.'),

@@ -61,12 +61,12 @@ func TestParseSingboxJSON(t *testing.T) {
 	r := Parse(`{"outbounds":[
 	 {"type":"selector","tag":"Select","outbounds":["a"]},
 	 {"type":"direct","tag":"direct"},
-	 {"type":"vless","tag":"a","server":"a.example","server_port":443,"uuid":"u","tls":{"enabled":true,"server_name":"s","reality":{"enabled":true,"public_key":"k","short_id":"01"},"utls":{"enabled":true,"fingerprint":"chrome"}},"transport":{"type":"grpc","service_name":"svc"}},
+	 {"type":"vless","tag":"a","server":"a.example","server_port":443,"uuid":"u","tls":{"enabled":true,"server_name":"s","reality":{"enabled":true,"public_key":"kAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","short_id":"01"},"utls":{"enabled":true,"fingerprint":"chrome"}},"transport":{"type":"grpc","service_name":"svc"}},
 	 {"type":"trojan","tag":"b","server":"b.example","server_port":8443,"password":"p","transport":{"type":"ws","path":"/w","headers":{"Host":"h.example"}}},
 	 {"type":"mieru","tag":"c","server":"c.example","server_ports":["2000-2010"],"transport":"UDP","username":"u","password":"p"},
 	 {"type":"tor","tag":"d","server":"d.example","server_port":22},
 	 {"type":"naive","tag":"e","server":"e.example","server_port":443}],
-	 "endpoints":[{"type":"wireguard","tag":"w","address":["10.0.0.2/32"],"private_key":"k","peers":[{"address":"w.example","port":51820,"public_key":"p","allowed_ips":["0.0.0.0/0"]}]}]}`)
+	 "endpoints":[{"type":"wireguard","tag":"w","address":["10.0.0.2/32"],"private_key":"kAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","peers":[{"address":"w.example","port":51820,"public_key":"pAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","allowed_ips":["0.0.0.0/0"]}]}]}`)
 	var names []string
 	for _, n := range r.Nodes {
 		names = append(names, n.Name)
@@ -75,7 +75,7 @@ func TestParseSingboxJSON(t *testing.T) {
 		t.Fatalf("%v %v", names, r.Errors)
 	}
 	a, b := r.Nodes[0], r.Nodes[1]
-	if !a.Reality || a.PublicKey != "k" || a.Fingerprint != "chrome" || a.Network != "grpc" || a.ServiceName != "svc" || b.Host != "h.example" || b.Network != "ws" {
+	if !a.Reality || a.PublicKey != "kAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" || a.Fingerprint != "chrome" || a.Network != "grpc" || a.ServiceName != "svc" || b.Host != "h.example" || b.Network != "ws" {
 		t.Errorf("%+v %+v", a, b)
 	}
 }

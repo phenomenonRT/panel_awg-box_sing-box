@@ -21,8 +21,23 @@ type Result struct {
 }
 
 // Parse принимает произвольный текст: список ссылок, base64-подписку или
-// конфиг WireGuard (.conf).
+// конфиг WireGuard (.conf). Узлы, которые ядро отвергло бы, не добавляются, а попадают в Errors.
 func Parse(text string) Result {
+	res := parse(text)
+	var nodes []model.Node
+	for _, n := range res.Nodes {
+		n = n.Normalized()
+		if p := model.NodeError(n); p != "" {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %s", shorten(n.Name), p))
+			continue
+		}
+		nodes = append(nodes, n)
+	}
+	res.Nodes = nodes
+	return res
+}
+
+func parse(text string) Result {
 	text = strings.TrimSpace(strings.TrimPrefix(text, "\uFEFF"))
 	var res Result
 	if text == "" {
@@ -69,8 +84,8 @@ func Parse(text string) Result {
 }
 
 func shorten(s string) string {
-	if len(s) > 48 {
-		return s[:45] + "…"
+	if r := []rune(s); len(r) > 48 {
+		return string(r[:45]) + "…"
 	}
 	return s
 }
@@ -263,6 +278,9 @@ func parseVLESS(link string) (model.Node, error) {
 		return n, err
 	}
 	n.Flow = q.Get("flow")
+	if e := q.Get("encryption"); e != "" && e != "none" {
+		return n, fmt.Errorf("VLESS Encryption не поддерживается панелью")
+	}
 	n.Name = fragName(u, host, port)
 	return n, nil
 }

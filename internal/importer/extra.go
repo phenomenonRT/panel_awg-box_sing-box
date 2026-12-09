@@ -351,6 +351,9 @@ func singboxNode(typ string, m jmap) (model.Node, error) {
 	switch typ {
 	case "vless":
 		n.Flow = jStr(m["flow"])
+		if e := jStr(m["encryption"]); e != "" && e != "none" {
+			return n, fmt.Errorf("VLESS Encryption не поддерживается панелью")
+		}
 	case "vmess":
 		n.Method, n.AlterID = firstNonEmpty(jStr(m["security"]), "auto"), jInt(m["alter_id"])
 	case "trojan", "anytls", "socks", "http":

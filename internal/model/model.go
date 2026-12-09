@@ -737,6 +737,9 @@ func (s *Settings) Validate() []Issue {
 		if n.Reality && n.PublicKey == "" {
 			add("error", "узел «%s»: для Reality нужен public key", n.Name)
 		}
+		if p := n.Normalized().CoreProblem(); p != "" {
+			add("error", "узел «%s»: %s", n.Name, p)
+		}
 	}
 	for _, g := range s.Groups {
 		register("группа", g.Name)
