@@ -276,6 +276,8 @@ type Subscription struct {
 	Nodes []SubscriptionNode `json:"nodes"`
 	// UserAgent — каким заголовком запрашивать подписку; пусто — заголовок панели по умолчанию.
 	UserAgent string `json:"user_agent,omitempty"`
+	// Group — имя группы, в которой собраны все узлы подписки; пусто — подписка без группы.
+	Group string `json:"group,omitempty"`
 	// Filter — какие узлы брать из подписки при обновлении; nil — все.
 	Filter *ImportFilter `json:"filter,omitempty"`
 }
