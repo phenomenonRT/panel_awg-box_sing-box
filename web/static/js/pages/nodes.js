@@ -257,10 +257,29 @@ export default async function (root) {
       h('span', { class: 'small mute nowrap' }, (sub.nodes || []).length + ' узлов'),
       sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), sub.filter.ports, sub.filter.name].filter(Boolean).join(' · ') }, 'фильтр') : null,
       h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Изменить, какие узлы подписки оставлять', onclick: () => editFilter(sub) }, 'Фильтр…'),
-      h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить URL; узлы останутся в списке', onclick: async () => {
-        if (!(await confirmBox('Убрать URL подписки? Импортированные узлы останутся в списке и станут обычными узлами.'))) return;
-        s.subscriptions.splice(i, 1); st.touch(); drawSubscriptions();
-      } }, 'Удалить')))));
+      h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить подписку вместе с её узлами', onclick: () => removeSubscription(i) }, 'Удалить')))));
+  }
+  // Удаление подписки: по умолчанию вместе со всеми её узлами; можно оставить узлы обычными.
+  function removeSubscription(i) {
+    const sub = s.subscriptions[i];
+    const names = new Set((sub.nodes || []).map((r) => r.node_name));
+    const mine = s.nodes.filter((n) => names.has(n.name));
+    const inGroups = s.groups.filter((g) => g.members.some((m) => names.has(m))).map((g) => g.name);
+    modal({
+      title: 'Удалить подписку',
+      body: h('div', h('p', 'Узлов этой подписки в списке: ' + mine.length + '.'),
+        inGroups.length ? h('p', { class: 'small mute' }, 'Они будут убраны из групп: ' + inGroups.join(', ') + '.') : null,
+        h('p', { class: 'small mute' }, 'Сохранить настройки нужно после удаления.')),
+      buttons: [{ text: 'Отмена' },
+        { text: 'Удалить, узлы оставить', onclick: () => { s.subscriptions.splice(i, 1); st.touch(); drawSubscriptions(); } },
+        { text: 'Удалить вместе с узлами', danger: true, onclick: () => {
+          s.subscriptions.splice(i, 1);
+          s.nodes = s.nodes.filter((n) => !names.has(n.name));
+          for (const x of s.nodes) if (names.has(x.detour)) x.detour = '';
+          st.pruneRefs(); st.touch(); redraw(); drawSubscriptions();
+          toast('Подписка и её узлы удалены: ' + mine.length + '. Сохраните настройки.', 'ok');
+        } }],
+    });
   }
   // Смена фильтра сохранённой подписки: список скачивается заново, узлы пересобираются по новому отбору.
   async function editFilter(sub) {

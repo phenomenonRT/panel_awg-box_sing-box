@@ -1651,5 +1651,13 @@
 "xhttp: метод GET не поддерживается вне режима packet-up": "xhttp: the GET method is supported only in packet-up mode",
 "xhttp: вместе с session_id_table нужна session_id_length": "xhttp: session_id_table requires session_id_length",
 "xhttp: раздельная загрузка не поддерживается в режиме stream-one": "xhttp: separate download is not supported in stream-one mode",
-"VLESS Encryption не поддерживается панелью": "VLESS Encryption is not supported by the panel"
+"VLESS Encryption не поддерживается панелью": "VLESS Encryption is not supported by the panel",
+"Удалить подписку вместе с её узлами": "Delete the subscription together with its nodes",
+"Удалить подписку": "Delete subscription",
+"Узлов этой подписки в списке:": "Nodes of this subscription in the list:",
+"Они будут убраны из групп:": "They will be removed from groups:",
+"Сохранить настройки нужно после удаления.": "Save the settings after deleting.",
+"Удалить, узлы оставить": "Delete, keep the nodes",
+"Удалить вместе с узлами": "Delete with nodes",
+"Подписка и её узлы удалены:": "Subscription and its nodes deleted:"
 }
