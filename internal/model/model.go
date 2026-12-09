@@ -276,6 +276,8 @@ type Subscription struct {
 	Nodes []SubscriptionNode `json:"nodes"`
 	// UserAgent — каким заголовком запрашивать подписку; пусто — заголовок панели по умолчанию.
 	UserAgent string `json:"user_agent,omitempty"`
+	// Group — имя группы, в которой собраны все узлы подписки; пусто — подписка без группы.
+	Group string `json:"group,omitempty"`
 	// Filter — какие узлы брать из подписки при обновлении; nil — все.
 	Filter *ImportFilter `json:"filter,omitempty"`
 }
@@ -736,6 +738,9 @@ func (s *Settings) Validate() []Issue {
 		}
 		if n.Reality && n.PublicKey == "" {
 			add("error", "узел «%s»: для Reality нужен public key", n.Name)
+		}
+		if p := n.Normalized().CoreProblem(); p != "" {
+			add("error", "узел «%s»: %s", n.Name, p)
 		}
 	}
 	for _, g := range s.Groups {

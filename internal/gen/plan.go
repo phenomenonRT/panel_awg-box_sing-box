@@ -311,7 +311,7 @@ func activeNodes(s *model.Settings) []model.Node {
 	var out []model.Node
 	for _, n := range s.Nodes {
 		if !n.Disabled {
-			out = append(out, n)
+			out = append(out, n.Normalized())
 		}
 	}
 	return out

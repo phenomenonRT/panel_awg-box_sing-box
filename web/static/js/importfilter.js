@@ -29,12 +29,14 @@ export function matches(n, f) {
 export const applyFilter = (nodes, f, core) => nodes.filter((n) => coreSupports(n, core) && matches(n, f));
 
 // Окно отбора. Возвращает { nodes, filter } (filter = null, если ничего не ограничено) или null при отмене.
-export function pickNodes(nodes, core, typeNames) {
+export function pickNodes(nodes, core, typeNames, initial, title) {
   const usable = nodes.filter((n) => coreSupports(n, core));
   const count = (key) => usable.reduce((m, n) => { const k = key(n); if (k) m.set(k, (m.get(k) || 0) + 1); return m; }, new Map());
   const types = count((n) => n.type), nets = count(netOf);
-  const offTypes = new Set(), offNets = new Set();
-  const f = { ports: '', name: '' };
+  const ini = initial || {};
+  const offTypes = new Set(ini.types ? [...types.keys()].filter((t) => !ini.types.includes(t)) : []);
+  const offNets = new Set(ini.networks ? [...nets.keys()].filter((t) => !ini.networks.includes(t)) : []);
+  const f = { ports: ini.ports || '', name: ini.name || '' };
   const filter = () => {
     const out = {};
     if (offTypes.size) out.types = [...types.keys()].filter((t) => !offTypes.has(t));
@@ -55,9 +57,9 @@ export function pickNodes(nodes, core, typeNames) {
   };
   const boxes = (title, map, off, label) => (map.size < 2 ? null : h('div', { style: 'margin-bottom:10px' }, h('h3', title),
     h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px 16px' }, [...map].map(([k, c]) => h('label', { class: 'row', style: 'gap:6px' },
-      h('input', { type: 'checkbox', checked: true, onchange: (e) => { if (e.target.checked) off.delete(k); else off.add(k); paint(); } }),
+      h('input', { type: 'checkbox', checked: !off.has(k), onchange: (e) => { if (e.target.checked) off.delete(k); else off.add(k); paint(); } }),
       h('span', label(k), ' ', h('span', { class: 'small mute' }, String(c))))))));
-  const input = (key, ph) => h('input', { type: 'text', placeholder: ph, autocomplete: 'off', spellcheck: 'false', oninput: (e) => { f[key] = e.target.value; paint(); } });
+  const input = (key, ph) => h('input', { type: 'text', value: f[key], placeholder: ph, autocomplete: 'off', spellcheck: 'false', oninput: (e) => { f[key] = e.target.value; paint(); } });
   const skipped = nodes.length - usable.length;
   const body = h('div',
     skipped ? note('warn', 'Выбранное ядро не умеет часть узлов (' + skipped + '): AmneziaWG, mieru, Snell и xhttp работают только на amnezia-box.') : null,
@@ -71,8 +73,8 @@ export function pickNodes(nodes, core, typeNames) {
   return new Promise((resolve) => {
     let result = null;
     modal({
-      title: 'Какие узлы добавить', body, wide: true, onclose: () => resolve(result),
-      buttons: [{ text: 'Отмена' }, { text: 'Добавить', primary: true, onclick: () => { const picked = chosen(); if (!picked.length) return false; result = { nodes: picked, filter: filter() }; } }],
+      title: title || 'Какие узлы добавить', body, wide: true, onclose: () => resolve(result),
+      buttons: [{ text: 'Отмена' }, { text: initial !== undefined ? 'Применить' : 'Добавить', primary: true, onclick: () => { const picked = chosen(); if (!picked.length) return false; result = { nodes: picked, filter: filter() }; } }],
     });
   });
 }

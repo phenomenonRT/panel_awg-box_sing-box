@@ -271,9 +271,7 @@ func PrepareWithRAM(ctx context.Context, dir, ramDir string, sets []model.RuleSe
 			warns = append(warns, fmt.Sprintf("набор «%s»: %v", rs.Name, err))
 			continue
 		}
-		cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-		body, err := fetch(cctx, rs.URL)
-		cancel()
+		body, err := fetchRetry(ctx, fetch, rs.URL)
 		if err != nil {
 			warns = append(warns, fmt.Sprintf("набор «%s»: не удалось скачать %s: %v", rs.Name, rs.URL, err))
 			// Без старой копии пишем пустой набор: иначе ядро не запустится из-за отсутствующего файла.
@@ -386,4 +384,28 @@ func emptySet(file string) []byte {
 	zw.Write([]byte{0}) // количество правил (uvarint) = 0
 	zw.Close()
 	return buf.Bytes()
+}
+
+var retryDelay = 3 * time.Second
+
+// fetchRetry повторяет скачивание при временной сетевой ошибке (обрыв TLS, таймаут на слабом канале).
+func fetchRetry(ctx context.Context, fetch Fetcher, url string) ([]byte, error) {
+	var body []byte
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, err
+			case <-time.After(time.Duration(attempt) * retryDelay):
+			}
+		}
+		cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		body, err = fetch(cctx, url)
+		cancel()
+		if err == nil || ctx.Err() != nil {
+			return body, err
+		}
+	}
+	return nil, err
 }

@@ -14,12 +14,12 @@ func sample() *model.Settings {
 	s.Firewall.Mode = "redirect"
 	s.Nodes = []model.Node{
 		{Name: "de-reality", Type: "vless", Server: "de.example.com", Port: 443, UUID: "11111111-2222-3333-4444-555555555555",
-			Flow: "xtls-rprx-vision", TLS: true, Reality: true, SNI: "www.microsoft.com", PublicKey: "PUB", ShortID: "ab12", Fingerprint: "chrome"},
+			Flow: "xtls-rprx-vision", TLS: true, Reality: true, SNI: "www.microsoft.com", PublicKey: "PUBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ShortID: "ab12", Fingerprint: "chrome"},
 		{Name: "nl-ws", Type: "vmess", Server: "1.2.3.4", Port: 443, UUID: "22222222-2222-3333-4444-555555555555",
 			Network: "ws", Path: "/ws", Host: "cdn.example.com", TLS: true, SNI: "cdn.example.com"},
 		{Name: "hy2", Type: "hysteria2", Server: "hy.example.com", Port: 8443, Password: "pw", UpMbps: 50, DownMbps: 200, Obfs: "salamander", ObfsPassword: "ob"},
-		{Name: "ss", Type: "shadowsocks", Server: "5.6.7.8", Port: 8388, Method: "2022-blake3-aes-128-gcm", Password: "cGFzcw=="},
-		{Name: "wg", Type: "wireguard", Server: "9.9.9.9", Port: 51820, PrivateKey: "PRIV", PeerPublicKey: "PEER",
+		{Name: "ss", Type: "shadowsocks", Server: "5.6.7.8", Port: 8388, Method: "2022-blake3-aes-128-gcm", Password: "MTIzNDU2Nzg5MDEyMzQ1Ng=="},
+		{Name: "wg", Type: "wireguard", Server: "9.9.9.9", Port: 51820, PrivateKey: "PRIVAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", PeerPublicKey: "PEERAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 			Addresses: []string{"10.8.0.2/32"}, Reserved: []int{1, 2, 3}, MTU: 1380},
 	}
 	s.Groups = []model.Group{
@@ -79,7 +79,7 @@ func TestSingboxJSONValid(t *testing.T) {
 	if !strings.Contains(res.Config, `"type": "wireguard"`) {
 		t.Error("нет wireguard endpoint")
 	}
-	if !strings.Contains(res.Config, `"reality"`) || !strings.Contains(res.Config, `"public_key": "PUB"`) {
+	if !strings.Contains(res.Config, `"reality"`) || !strings.Contains(res.Config, `"public_key": "PUBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"`) {
 		t.Error("нет reality")
 	}
 	// inbounds: mixed, redirect, dns-in, tun
@@ -193,8 +193,8 @@ func containsWarn(ws []string, sub string) bool {
 func TestAmneziaAWG(t *testing.T) {
 	s := sample()
 	s.Core = model.CoreAmnezia
-	s.Nodes = append(s.Nodes, model.Node{Name: "awg1", Type: "awg", Server: "1.2.3.4", Port: 51820, PrivateKey: "P", PeerPublicKey: "Q",
-		PreSharedKey: "PSK", Addresses: []string{"10.8.0.2/32"}, AWG: &model.AWG{Jc: 4, Jmin: 40, Jmax: 70, S1: 10, H1: "1234-5678"}})
+	s.Nodes = append(s.Nodes, model.Node{Name: "awg1", Type: "awg", Server: "1.2.3.4", Port: 51820, PrivateKey: "PAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", PeerPublicKey: "QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		PreSharedKey: "PSKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", Addresses: []string{"10.8.0.2/32"}, AWG: &model.AWG{Jc: 4, Jmin: 40, Jmax: 70, S1: 10, H1: "1234-5678"}})
 	if hasError(s.Validate()) {
 		t.Fatalf("validate: %v", s.Validate())
 	}
@@ -202,7 +202,7 @@ func TestAmneziaAWG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range []string{`"type": "awg"`, `"jc": 4`, `"jmin": 40`, `"h1": "1234-5678"`, `"preshared_key": "PSK"`} {
+	for _, w := range []string{`"type": "awg"`, `"jc": 4`, `"jmin": 40`, `"h1": "1234-5678"`, `"preshared_key": "PSKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="`} {
 		if !strings.Contains(res.Config, w) {
 			t.Errorf("нет %s", w)
 		}
