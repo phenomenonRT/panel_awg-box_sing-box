@@ -449,3 +449,31 @@ table.rsets td.ivl .durbox input{min-width:60px}
 .if-item:hover{background:var(--surface2)}
 .if-item input{accent-color:var(--accent)}
 .if-item small{margin-left:auto;font-family:var(--mono)}
+
+/* узлы и подписки */
+.sel{width:1%;padding-right:2px}
+input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;cursor:pointer}
+input.search{width:100%;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-height:36px;margin-bottom:8px}
+.bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;margin-bottom:8px;background:var(--surface2);border:1px solid var(--line);border-radius:10px}
+.bulk.on{background:var(--accent-soft);border-color:transparent}
+.bulk .chk{display:flex;gap:8px;align-items:center;font-size:13px;cursor:pointer}
+.bulk-n{font-size:13px;font-weight:600;color:var(--accent);margin-left:auto}
+.bulk-n+.btn{margin-left:0}
+.subrow{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 12px;background:var(--surface2);border:1px solid var(--line);border-radius:10px}
+.subinfo{min-width:0;flex:1}
+.subtitle{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:2px}
+.suburl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.subact{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.chip{display:inline-flex;gap:6px;align-items:center;padding:4px 10px;background:var(--surface2);border:1px solid var(--line);border-radius:99px;font-size:13px;cursor:pointer}
+.chip:has(input:checked){background:var(--accent-soft);border-color:transparent}
+.pick-list{list-style:none;margin:8px 0 0;padding:0;max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.pick-list li{display:flex;justify-content:space-between;gap:12px;padding:5px 10px;border-bottom:1px solid var(--line)}
+.pick-list li:last-child{border-bottom:0}
+@media(max-width:820px){
+  .subrow{flex-direction:column;align-items:stretch}
+  .subact{justify-content:stretch}.subact .btn{flex:1}
+  .bulk-n{margin-left:0;flex-basis:100%}
+  .bulk .btn{flex:1}
+  table.nodes td:nth-child(4) .btn{padding-left:6px;padding-right:6px}
+  input.search{font-size:16px;min-height:40px}
+}

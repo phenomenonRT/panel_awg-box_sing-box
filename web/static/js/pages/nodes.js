@@ -107,7 +107,7 @@ export default async function (root) {
   }
 
   let query = '';
-  const searchBox = h('input', { type: 'search', hidden: true, placeholder: 'Поиск по имени, серверу, типу', 'aria-label': 'Поиск узлов', style: 'margin-bottom:8px', oninput: (e) => { query = e.target.value.trim().toLowerCase(); drawTable(); } });
+  const searchBox = h('input', { type: 'search', class: 'search', hidden: true, placeholder: 'Поиск по имени, серверу, типу', 'aria-label': 'Поиск узлов', oninput: (e) => { query = e.target.value.trim().toLowerCase(); drawTable(); } });
   // Выбранные для массовых действий узлы (по имени).
   const picked = new Set();
   const matches = (n) => !query || (n.name + ' ' + n.server + ' ' + n.type).toLowerCase().includes(query);
@@ -117,29 +117,29 @@ export default async function (root) {
     if (!s.nodes.length) { tableBox.append(h('div', { class: 'empty' }, 'Узлов пока нет. Добавьте подписку или ссылки в поле выше.')); return; }
     const visible = s.nodes.filter(matches);
     const allPicked = visible.length > 0 && visible.every((n) => picked.has(n.name));
-    const bulk = h('div', { class: 'row', style: 'gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap' },
-      h('label', { class: 'row small', style: 'gap:6px;align-items:center' },
+    const bulk = h('div', { class: 'bulk' + (picked.size ? ' on' : '') },
+      h('label', { class: 'chk' },
         h('input', { type: 'checkbox', checked: allPicked, 'aria-label': 'Выбрать все показанные узлы', onchange: (e) => {
           for (const n of visible) e.target.checked ? picked.add(n.name) : picked.delete(n.name);
           drawTable();
         } }), query ? 'Выбрать все найденные (' + visible.length + ')' : 'Выбрать все'),
       picked.size ? [
-        h('span', { class: 'small mute' }, 'Выбрано: ' + picked.size),
+        h('span', { class: 'bulk-n' }, 'Выбрано: ' + picked.size),
         h('button', { class: 'btn sm danger', onclick: delPicked }, 'Удалить выбранные'),
         h('button', { class: 'btn sm', onclick: () => setPickedOff(true) }, 'Отключить'),
         h('button', { class: 'btn sm', onclick: () => setPickedOff(false) }, 'Включить'),
         h('button', { class: 'btn sm', onclick: () => { picked.clear(); drawTable(); } }, 'Снять выбор'),
       ] : null);
     tableBox.append(bulk, h('div', { class: 'tw' }, h('table', { class: 'nodes' },
-      h('thead', h('tr', h('th', 'Выбор'), h('th', 'Вкл'), h('th', 'Узел'), h('th', 'Пинг'), h('th', ''))),
+      h('thead', h('tr', h('th', { class: 'sel' }, ''), h('th', 'Узел'), h('th', 'Пинг'), h('th', ''))),
       h('tbody', s.nodes.map((n, i) => (!matches(n) ? null : h('tr', { class: n.disabled ? 'off' : '' },
-        h('td', h('input', { type: 'checkbox', checked: picked.has(n.name), 'aria-label': 'Выбрать ' + n.name, onchange: (e) => { e.target.checked ? picked.add(n.name) : picked.delete(n.name); drawTable(); } })),
-        h('td', h('input', { type: 'checkbox', checked: !n.disabled, 'aria-label': 'Включить ' + n.name, onchange: (e) => { n.disabled = !e.target.checked; st.touch(); drawTable(); } })),
-        h('td', h('div', { class: 'nb' }, n.name), h('div', { class: 'small mute' }, nodeMeta(n))),
+        h('td', { class: 'sel' }, h('input', { type: 'checkbox', checked: picked.has(n.name), 'aria-label': 'Выбрать ' + n.name, onchange: (e) => { e.target.checked ? picked.add(n.name) : picked.delete(n.name); drawTable(); } })),
+        h('td', h('div', { class: 'nb' }, n.name, n.disabled ? h('span', { class: 'badge', style: 'margin-left:8px' }, 'отключён') : null), h('div', { class: 'small mute' }, nodeMeta(n))),
         h('td', { class: 'nowrap' }, pingCell(n)),
         h('td', { class: 'act' },
           n.type === 'iface' && S.system && S.system.platform && S.system.platform.os === 'openwrt' ? h('button', { class: 'btn sm', disabled: busyInterfaceRestart.has(n.bind_interface), title: 'Перезапустить интерфейс через OpenWrt netifd, не перезапуская ядро', 'aria-label': 'Перезапустить интерфейс ' + n.bind_interface, onclick: () => restartInterface(n) }, busyInterfaceRestart.has(n.bind_interface) ? 'Перезапуск…' : '↻ Интерфейс') : null, ' ',
           h('button', { class: 'btn sm', onclick: () => editNode(i) }, 'Изменить'), ' ',
+          h('button', { class: 'btn sm', title: n.disabled ? 'Включить узел' : 'Отключить узел', 'aria-label': (n.disabled ? 'Включить ' : 'Отключить ') + n.name, onclick: () => { n.disabled = !n.disabled; st.touch(); drawTable(); } }, n.disabled ? 'Вкл' : 'Выкл'), ' ',
           h('button', { class: 'btn sm', title: 'Дублировать', onclick: () => dup(i) }, '⧉'), ' ',
           h('button', { class: 'btn sm danger', 'aria-label': 'Удалить ' + n.name, onclick: () => del(i) }, '✕')))))))));
   }
@@ -312,14 +312,17 @@ export default async function (root) {
       subscriptionsBox.append(h('p', { class: 'small mute' }, 'Сохранённых подписок пока нет. Вставьте адрес подписки в поле «Добавить».'));
       return;
     }
-    subscriptionsBox.append(h('div', { class: 'stack' }, list.map((sub, i) => h('div', { class: 'row', style: 'align-items:center;gap:8px' },
-      h('span', { class: 'mono small grow', style: 'overflow-wrap:anywhere' }, sub.url),
-      h('span', { class: 'small mute nowrap' }, (sub.nodes || []).length + ' узлов'),
-      subGroup(sub) ? h('span', { class: 'badge', title: 'Группа с узлами этой подписки; состав обновляется вместе с подпиской' }, 'группа: ' + sub.group) :
-        h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Собрать все узлы подписки в одну группу', onclick: () => { makeGroup(sub); st.touch(); drawSubscriptions(); toast('Создана группа «' + sub.group + '». Сохраните настройки.', 'ok'); } }, 'Сделать группой'),
-      sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), sub.filter.ports, sub.filter.name].filter(Boolean).join(' · ') }, 'фильтр') : null,
-      h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Изменить, какие узлы подписки оставлять', onclick: () => editFilter(sub) }, 'Фильтр…'),
-      h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить подписку вместе с её узлами', onclick: () => removeSubscription(i) }, 'Удалить')))));
+    subscriptionsBox.append(h('div', { class: 'stack' }, list.map((sub, i) => h('div', { class: 'subrow' },
+      h('div', { class: 'subinfo' },
+        h('div', { class: 'subtitle' }, h('b', subTitle(sub)),
+          h('span', { class: 'badge' }, (sub.nodes || []).length + ' узлов'),
+          subGroup(sub) ? h('span', { class: 'badge ok', title: 'Группа с узлами этой подписки; состав обновляется вместе с подпиской' }, 'группа: ' + sub.group) : null,
+          sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), sub.filter.ports, sub.filter.name].filter(Boolean).join(' · ') }, 'фильтр') : null),
+        h('div', { class: 'suburl mono small mute' }, sub.url)),
+      h('div', { class: 'subact' },
+        subGroup(sub) ? null : h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Собрать все узлы подписки в одну группу', onclick: () => { makeGroup(sub); st.touch(); drawSubscriptions(); toast('Создана группа «' + sub.group + '». Сохраните настройки.', 'ok'); } }, 'Сделать группой'),
+        h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Изменить, какие узлы подписки оставлять', onclick: () => editFilter(sub) }, 'Фильтр…'),
+        h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить подписку вместе с её узлами', onclick: () => removeSubscription(i) }, 'Удалить'))))));
   }
   // Удаление подписки: по умолчанию вместе со всеми её узлами; можно оставить узлы обычными.
   function dropGroup(sub) { if (sub.group) s.groups = s.groups.filter((g) => g.name !== sub.group); }
@@ -481,12 +484,13 @@ export default async function (root) {
       h('div', { class: 'row' }, bAdd, h('button', { type: 'button', class: 'btn', onclick: () => fileIn.click() }, 'Из файла…'),
         h('button', { type: 'button', class: 'btn', onclick: () => editNode(-1) }, 'Вручную…'), fileIn),
       impRes),
-    h('div', { class: 'row', style: 'margin:14px 0 8px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Узлы'), count),
-    searchBox,
-    tableBox,
     h('div', { class: 'card', style: 'margin-top:14px' },
-      h('div', { class: 'row' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Сохранённые подписки'), bRefreshSubscriptions),
-      subscriptionsBox, subscriptionsResult));
+      h('div', { class: 'row', style: 'margin-bottom:10px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Подписки'), bRefreshSubscriptions),
+      subscriptionsBox, subscriptionsResult),
+    h('div', { class: 'row', style: 'margin:18px 0 8px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Узлы'), count),
+    searchBox,
+    tableBox);
+
   redraw();
   loadPings();
   pingT = setInterval(loadPings, 15000);
