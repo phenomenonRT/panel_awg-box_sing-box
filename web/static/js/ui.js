@@ -54,7 +54,7 @@ export function toast(msg, kind = '', ms = 4200) {
   const t = h('div', { class: 'toast ' + kind, role: kind === 'err' ? 'alert' : 'status' }, h('span', { class: 'tmsg' }, msg),
     h('button', { type: 'button', class: 'xbtn', 'aria-label': 'Закрыть', onclick: () => t.remove() }, '×'));
   box.append(t);
-  setTimeout(() => t.remove(), kind === 'err' ? Math.max(ms, 25000) : ms); // ошибки висят 25 с
+  setTimeout(() => t.remove(), kind === 'err' ? Math.max(ms, 10000) : ms); // ошибки висят 10 с
 }
 export const errMsg = (e) => (e && e.message) || String(e);
 export const toastErr = (e) => { if (!e || e.name !== 'AbortError') toast(errMsg(e), 'err'); };

@@ -477,3 +477,16 @@ input.search{width:100%;font:inherit;color:var(--ink);background:var(--surface);
   table.nodes td:nth-child(4) .btn{padding-left:6px;padding-right:6px}
   input.search{font-size:16px;min-height:40px}
 }
+
+/* колокольчик уведомлений */
+.bell{position:relative;display:inline-flex;align-items:center}
+.bell-i{display:inline-flex}
+.bell-n{position:absolute;top:-3px;right:-4px;min-width:16px;padding:0 4px;border-radius:99px;background:var(--err);color:#fff;font-size:10.5px;font-weight:700;line-height:16px;text-align:center}
+.notif{position:fixed;top:52px;right:8px;width:min(420px,calc(100vw - 16px));max-height:min(70vh,560px);overflow:auto;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+.notif[hidden]{display:none}
+.notif-head{margin-bottom:6px}
+.notif-item{padding:8px 0;border-top:1px solid var(--line)}
+.notif-item .badge{margin-left:6px}
+.notif-text{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.notif>a{display:inline-block;margin-top:8px}
+@media(max-width:420px){.top>a.small{font-size:0}.top>a.small .dot{font-size:12px;margin:0}}

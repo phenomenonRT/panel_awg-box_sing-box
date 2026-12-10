@@ -1,4 +1,8 @@
 {
+"Уведомления": "Notifications",
+"панель": "panel",
+"Ошибок нет.": "No errors.",
+"Открыть весь журнал": "Open the full log",
 "других рабочих нет, взят из резерва": "no other working nodes, taken from reserve",
 "узел снова отвечает": "a node responds again",
 "После запуска выбирается узел с наименьшей задержкой и используется, пока отвечает на проверку. Если он перестал работать, панель переключает на самый быстрый из рабочих. Сразу обратно на прежний узел не возвращается, но при следующем сбое может выбрать его снова, если тот поднялся и стал самым быстрым. «direct» берётся, только когда не отвечает ни один узел.": "After start the node with the lowest delay is picked and used while it passes the check. If it stops working, the panel switches to the fastest working one. It does not go straight back to the previous node, but on the next failure it may pick it again if it has recovered and is the fastest. “direct” is used only when no node responds.",
