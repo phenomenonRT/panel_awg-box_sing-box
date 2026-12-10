@@ -66,3 +66,29 @@ func TestCoreProblem(t *testing.T) {
 		}
 	}
 }
+
+func TestSubscriptionGroupSurvivesJSON(t *testing.T) {
+	s := Default()
+	s.Subscriptions = []Subscription{{URL: "https://x", Group: "x"}}
+	b, _ := json.Marshal(s)
+	var back Settings
+	if err := json.Unmarshal(b, &back); err != nil || back.Subscriptions[0].Group != "x" {
+		t.Fatalf("группа подписки потерялась: %v %+v", err, back.Subscriptions)
+	}
+}
+
+// Группа подписки не должна давать циклов при вложении в другую группу.
+func TestSubscriptionGroupCycle(t *testing.T) {
+	s := Default()
+	s.Nodes = []Node{{Name: "a", Type: "socks", Server: "s", Port: 1}}
+	s.Groups = []Group{
+		{Name: "sub", Type: "urltest", Members: []string{"a", "main"}},
+		{Name: "main", Type: "selector", Members: []string{"sub"}},
+	}
+	for _, i := range s.Validate() {
+		if i.Level == "error" {
+			return
+		}
+	}
+	t.Error("цикл между подпиской и группой не замечен")
+}

@@ -85,14 +85,18 @@ export function revert() {
   emit();
 }
 
+// Подписка — группа, которую панель ведёт сама: в ней все узлы подписки.
+export const subscriptionOf = (groupName) => ((S.settings && S.settings.subscriptions) || []).find((x) => x.group === groupName) || null;
+export const groupLabel = (name) => (subscriptionOf(name) ? 'подписка: ' : 'группа: ') + name;
+
 // Все возможные исходящие: [значение, подпись]
 export function outbounds(opts = {}) {
   const s = S.settings;
   const out = [];
-  for (const g of s.groups) out.push([g.name, 'группа: ' + g.name]);
+  for (const g of s.groups) out.push([g.name, groupLabel(g.name)]);
   for (const n of s.nodes) out.push([n.name, 'узел: ' + n.name]);
   out.push(['direct', 'direct — напрямую'], ['block', 'block — блокировать']);
-  return opts.noGroups ? out.filter((x) => !x[1].startsWith('группа')) : out;
+  return opts.noGroups ? out.filter((x) => !x[1].startsWith('группа') && !x[1].startsWith('подписка')) : out;
 }
 export const nodeNames = () => S.settings.nodes.map((n) => n.name);
 
@@ -100,6 +104,7 @@ export const nodeNames = () => S.settings.nodes.map((n) => n.name);
 export function renameRef(oldN, newN) {
   if (!oldN || oldN === newN) return;
   const s = S.settings;
+  for (const x of s.subscriptions || []) if (x.group === oldN) x.group = newN;
   for (const g of s.groups) {
     g.members = g.members.map((m) => (m === oldN ? newN : m));
     if (g.default === oldN) g.default = newN;

@@ -1689,5 +1689,22 @@
 "Отключить узел": "Disable node",
 "Включить узел": "Enable node",
 "Отключить ": "Disable ",
-"Подписки": "Subscriptions"
+"Подписки": "Subscriptions",
+"подписка": "subscription",
+"подписка: ": "subscription: ",
+"Узлы подписки собраны в отдельную группу, её состав обновляется вместе с подпиской. Её можно выбрать в маршрутах, сделать основной или добавить участником в обычную группу.": "The subscription nodes are collected in a separate group whose members update together with the subscription. You can pick it in routing rules, make it the main one or add it as a member of an ordinary group.",
+"Источник: ": "Source: ",
+". Чтобы убрать узел из подписки, отключите его на странице «Узлы» или настройте «Фильтр…» подписки.": ". To remove a node from the subscription, disable it on the “Nodes” page or set the subscription “Filter…”.",
+"Удалить группу подписки «": "Delete the subscription group “",
+"»? Сама подписка и её узлы останутся, группу можно создать снова на странице «Узлы».": "”? The subscription and its nodes stay; you can create the group again on the “Nodes” page.",
+"Ядро не запущено: запустите его, чтобы проверить задержку": "The core is not running: start it to test latency",
+"В группе нет включённых узлов": "The group has no enabled nodes",
+"Проверено ": "Checked ",
+" из ": " of ",
+"…": "…",
+"Проверить задержку каждого узла группы сейчас": "Test the latency of every node in the group now",
+"Отвечает ": "Responding: ",
+". Быстрейший: «": ". Fastest: “",
+"Ни один узел не ответил": "No node responded",
+"Узлы подписки (": "Subscription nodes ("
 }
