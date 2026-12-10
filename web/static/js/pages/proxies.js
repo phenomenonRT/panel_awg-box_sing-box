@@ -26,7 +26,7 @@ export default async function (root) {
   }
 
   function card(p, i) {
-    const outs = [['', 'по общим правилам'], ...s.groups.map((g) => [g.name, 'группа: ' + g.name]), ...s.nodes.map((n) => [n.name, 'узел: ' + n.name]), ['direct', 'direct — напрямую'], ['block', 'block — запретить']];
+    const outs = [['', 'по общим правилам'], ...s.groups.map((g) => [g.name, st.groupLabel(g.name)]), ...s.nodes.map((n) => [n.name, 'узел: ' + n.name]), ['direct', 'direct — напрямую'], ['block', 'block — запретить']];
     const open = h('div');
     const warn = () => clear(open).append(!p.disabled && p.lan && !p.username && !p.password
       ? note('warn', 'Без пароля этим прокси сможет пользоваться любой, кто достучится до порта. Задайте логин и пароль.') : '');

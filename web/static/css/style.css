@@ -490,3 +490,6 @@ input.search{width:100%;font:inherit;color:var(--ink);background:var(--surface);
 .notif-text{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
 .notif>a{display:inline-block;margin-top:8px}
 @media(max-width:420px){.top>a.small{font-size:0}.top>a.small .dot{font-size:12px;margin:0}}
+.gsec{margin:18px 0 10px}
+.card.issub{border-left:3px solid var(--ok)}
+.card.issub.ismain{border-left-color:var(--accent)}

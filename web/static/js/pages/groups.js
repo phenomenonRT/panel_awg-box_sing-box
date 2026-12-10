@@ -1,4 +1,6 @@
 import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, dur, sel, chk, toast, confirmBox } from '../ui.js';
+import { get } from '../api.js';
+import { delayClass } from '../awgstatus.js';
 import * as st from '../state.js';
 
 const S = st.S;
@@ -80,7 +82,7 @@ export default async function (root) {
       return;
     }
     const direct = s.final === 'direct';
-    const mainOpts = [...s.groups.map((g) => [g.name, 'группа: ' + g.name]), ...s.nodes.map((n) => [n.name, 'узел: ' + n.name]), ['direct', 'direct — напрямую, без прокси']];
+    const mainOpts = [...s.groups.map((g) => [g.name, st.groupLabel(g.name)]), ...s.nodes.map((n) => [n.name, 'узел: ' + n.name]), ['direct', 'direct — напрямую, без прокси']];
     clear(top).append(h('div', { class: 'card gmain' },
       h('label', { class: 'field', style: 'margin:0' }, h('span', { class: 'lbl' }, 'Трафик без правил идёт через'), sel(s, 'final', mainOpts, { onchange: draw })),
       direct ? note('warn', 'Сейчас всё, что не попало под правила, идёт напрямую, мимо VPN. Выберите здесь группу или нажмите «Сделать основной» у нужной группы.') : null));
@@ -89,17 +91,63 @@ export default async function (root) {
   function draw() {
     drawTop();
     clear(list);
-    s.groups.forEach((g, i) => list.append(card(g, i)));
+    const subs = s.groups.map((g, i) => [g, i]).filter(([g]) => st.subscriptionOf(g.name));
+    const plain = s.groups.map((g, i) => [g, i]).filter(([g]) => !st.subscriptionOf(g.name));
+    if (subs.length) {
+      list.append(h('h2', { class: 'gsec' }, 'Подписки'), h('p', { class: 'small mute', style: 'margin:-6px 0 10px' }, 'Узлы подписки собраны в отдельную группу, её состав обновляется вместе с подпиской. Её можно выбрать в маршрутах, сделать основной или добавить участником в обычную группу.'));
+      subs.forEach(([g, i]) => list.append(card(g, i)));
+    }
+    if (subs.length && plain.length) list.append(h('h2', { class: 'gsec' }, 'Группы'));
+    plain.forEach(([g, i]) => list.append(card(g, i)));
     clear(more).append(s.groups.length ? h('button', { class: 'btn', onclick: () => {
       s.groups.push(newGroup(st.uniqueName('Группа', taken()), 'fallback', enabledNodes())); st.touch(); draw();
     } }, '+ Ещё одна группа') : null);
   }
 
+  // Проверка задержки узлов группы: по одному запросу к ядру на узел, шесть одновременно.
+  const delays = {}, running = {};
+  const subHost = (x) => { try { return new URL(x.url).hostname; } catch { return 'подписка'; } };
+  const delayBadge = (m) => (delays[m] === undefined ? null : h('span', { class: 'chip ' + delayClass(delays[m]), style: 'margin-left:6px;cursor:default' }, h('small', delays[m] > 0 ? delays[m] + ' мс' : 'сбой')));
+  async function testGroup(g) {
+    if (!S.status || S.status.state !== 'running') { toast('Ядро не запущено: запустите его, чтобы проверить задержку', 'warn'); return; }
+    const names = g.members.filter((m) => s.nodes.some((n) => n.name === m && !n.disabled));
+    if (!names.length) { toast('В группе нет включённых узлов', 'warn'); return; }
+    const url = g.url || 'https://1.1.1.1';
+    const ms = Math.min(30000, Math.max(1000, Number(g.timeout) || 10000));
+    const state = { done: 0, total: names.length, el: null };
+    running[g.name] = state; draw();
+    const queue = [...names];
+    const worker = async () => {
+      while (queue.length) {
+        const m = queue.shift();
+        try { const r = await get('api/clash/proxies/' + encodeURIComponent(m) + '/delay?url=' + encodeURIComponent(url) + '&timeout=' + ms); delays[m] = (r && r.delay) || 0; } catch (e) { delays[m] = 0; }
+        state.done++;
+        if (state.el) state.el.textContent = 'Проверено ' + state.done + ' из ' + state.total + '…';
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, names.length) }, worker));
+    delete running[g.name];
+    const ok = names.filter((m) => delays[m] > 0).sort((a, b) => delays[a] - delays[b]);
+    draw();
+    toast(ok.length ? 'Отвечает ' + ok.length + ' из ' + names.length + '. Быстрейший: «' + ok[0] + '», ' + delays[ok[0]] + ' мс' : 'Ни один узел не ответил', ok.length ? 'ok' : 'err');
+  }
+  function testRow(g) {
+    const r = running[g.name];
+    const lab = h('span', { class: 'small mute' }, r ? 'Проверено ' + r.done + ' из ' + r.total + '…' : '');
+    if (r) r.el = lab;
+    return h('div', { class: 'row', style: 'margin:0 0 8px;gap:10px' },
+      h('button', { class: 'btn sm', disabled: !!r, title: 'Проверить задержку каждого узла группы сейчас', onclick: () => testGroup(g) }, r ? 'Проверяю…' : 'Проверить задержку'), lab);
+  }
+
+  // длинный список узлов подписки сворачивается
+  const wrapList = (fold, n, list) => (fold ? h('details', { class: 'gset' }, h('summary', 'Узлы подписки (' + n + ')'), list) : list);
+
   function card(g, i) {
     // кандидаты в участники: узлы, другие группы (кроме тех, что уже содержат эту), direct
+    const sub = st.subscriptionOf(g.name);
     const cands = [...s.nodes.map((n) => n.name), ...s.groups.filter((x) => x !== g && !x.members.includes(g.name)).map((x) => x.name), 'direct'];
     const rest = cands.filter((m) => !g.members.includes(m));
-    const kind = (m) => (s.nodes.find((n) => n.name === m) ? s.nodes.find((n) => n.name === m).type : s.groups.some((x) => x.name === m) ? 'группа' : m === 'direct' ? 'напрямую' : '');
+    const kind = (m) => (s.nodes.find((n) => n.name === m) ? s.nodes.find((n) => n.name === m).type : s.groups.some((x) => x.name === m) ? (st.subscriptionOf(m) ? 'подписка' : 'группа') : m === 'direct' ? 'напрямую' : '');
     const off = (m) => { const n = s.nodes.find((x) => x.name === m); return n && n.disabled; };
     const nameIn = h('input', {
       type: 'text', value: g.name, 'aria-label': 'Имя группы', spellcheck: 'false',
@@ -130,29 +178,33 @@ export default async function (root) {
     const automatic = g.type !== 'selector';
     if (g.type === 'selector' && g.default && !g.members.includes(g.default)) g.default = '';
 
-    return h('div', { class: 'card' + (isMain ? ' ismain' : '') },
+    return h('div', { class: 'card' + (isMain ? ' ismain' : '') + (sub ? ' issub' : '') },
       h('div', { class: 'row', style: 'margin-bottom:8px;flex-wrap:wrap' },
+        sub ? badge('подписка', 'ok') : null,
         h('div', { style: 'flex:1;min-width:150px' }, nameIn), h('div', { style: 'flex:1;min-width:170px' }, typeSel),
         isMain ? badge('основная', 'acc') : h('button', { class: 'btn sm', onclick: () => { s.final = g.name; st.touch(); draw(); toast('Через «' + g.name + '» теперь идёт весь трафик без правил', 'ok'); } }, 'Сделать основной'),
         h('button', { class: 'btn sm', 'aria-label': 'Выше', disabled: i === 0, onclick: () => { [s.groups[i - 1], s.groups[i]] = [s.groups[i], s.groups[i - 1]]; st.touch(); draw(); } }, '↑'),
         h('button', { class: 'btn sm', 'aria-label': 'Ниже', disabled: i === s.groups.length - 1, onclick: () => { [s.groups[i + 1], s.groups[i]] = [s.groups[i], s.groups[i + 1]]; st.touch(); draw(); } }, '↓'),
         h('button', { class: 'btn sm danger', onclick: async () => {
-          if (!(await confirmBox('Удалить группу «' + g.name + '»?'))) return;
+          if (!(await confirmBox(sub ? 'Удалить группу подписки «' + g.name + '»? Сама подписка и её узлы останутся, группу можно создать снова на странице «Узлы».' : 'Удалить группу «' + g.name + '»?'))) return;
           s.groups.splice(i, 1); for (const x of s.groups) x.members = x.members.filter((m) => m !== g.name); st.pruneRefs();
           st.touch(); draw();
         } }, 'Удалить')),
       h('p', { class: 'small mute', style: 'margin:0 0 8px' }, (MODES[g.type] || {}).hint || ''),
-      g.members.length ? h('ol', { class: 'members' }, g.members.map((m, k) => h('li',
+      sub ? h('p', { class: 'small mute', style: 'margin:0 0 8px;overflow-wrap:anywhere' }, 'Источник: ', h('span', { class: 'mono' }, subHost(sub)), '. Чтобы убрать узел из подписки, отключите его на странице «Узлы» или настройте «Фильтр…» подписки.') : null,
+      automatic ? testRow(g) : null,
+      g.members.length ? wrapList(sub && g.members.length > 8, g.members.length, h('ol', { class: 'members' }, g.members.map((m, k) => h('li',
         h('span', { class: 'mono small mute', style: 'min-width:20px' }, String(k + 1)),
         h('span', { class: 'grow' }, m, ' ', h('span', { class: 'small mute' }, kind(m)),
-          off(m) ? badge('выключен', 'warn') : null,
+          off(m) ? badge('выключен', 'warn') : null, delayBadge(m),
           ordered && k === 0 ? badge('основной', 'ok') : null, ordered && k > 0 ? h('span', { class: 'small mute' }, ' запасной') : null),
+        sub && s.nodes.some((n) => n.name === m) ? null : [
         h('button', { class: 'btn sm', 'aria-label': 'Выше', disabled: k === 0, onclick: () => move(k, -1) }, '↑'),
         h('button', { class: 'btn sm', 'aria-label': 'Ниже', disabled: k === g.members.length - 1, onclick: () => move(k, 1) }, '↓'),
-        h('button', { class: 'btn sm', 'aria-label': 'Убрать из группы', onclick: () => drop(m) }, '✕'))))
+        h('button', { class: 'btn sm', 'aria-label': 'Убрать из группы', onclick: () => drop(m) }, '✕')]))))
         : h('p', { class: 'small', style: 'color:var(--err)' }, 'Группа пуста — добавьте узлы ниже.'),
       unknown.length ? note('err', 'Нет такого узла или группы: ' + unknown.join(', ')) : null,
-      rest.length ? h('div', { class: 'addrow' }, h('span', { class: 'small mute' }, 'Добавить:'),
+      rest.length && !sub ? h('div', { class: 'addrow' }, h('span', { class: 'small mute' }, 'Добавить:'),
         rest.map((m) => h('button', { class: 'chip', type: 'button', onclick: () => add(m) }, '+ ' + m, ' ', h('small', kind(m))))) : null,
       g.type === 'selector' ? fgrid(
         field('Узел по умолчанию', sel(g, 'default', [['', g.members.length ? 'Первый участник: ' + g.members[0] : 'Добавьте участника'], ...g.members.map((m) => [m, m + ' (' + kind(m) + ')'])], { onchange: () => { st.touch(); draw(); } }),
