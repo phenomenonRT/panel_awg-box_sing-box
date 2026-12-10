@@ -49,14 +49,14 @@ export function pickNodes(nodes, core, typeNames, initial, title) {
   const chosen = () => usable.filter((n) => !offTypes.has(n.type) && !offNets.has(netOf(n)) && matches(n, { ports: f.ports, name: f.name }));
 
   const total = h('p', { style: 'margin:8px 0 0' });
-  const preview = h('ul', { class: 'small', style: 'max-height:180px;overflow:auto;margin:6px 0 0' });
+  const preview = h('ul', { class: 'pick-list small' });
   const paint = () => {
     const list = chosen();
     clear(total).append(h('b', 'Будет добавлено: ' + list.length + ' из ' + nodes.length));
-    clear(preview).append(...list.slice(0, 200).map((n) => h('li', n.name, ' ', h('span', { class: 'mute' }, (typeNames[n.type] || n.type) + (n.port ? ' · ' + n.port : '')))));
+    clear(preview).append(...list.slice(0, 200).map((n) => h('li', h('span', n.name), h('span', { class: 'mute' }, (typeNames[n.type] || n.type) + (n.port ? ' · ' + n.port : '')))));
   };
   const boxes = (title, map, off, label) => (map.size < 2 ? null : h('div', { style: 'margin-bottom:10px' }, h('h3', title),
-    h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px 16px' }, [...map].map(([k, c]) => h('label', { class: 'row', style: 'gap:6px' },
+    h('div', { class: 'row', style: 'gap:6px' }, [...map].map(([k, c]) => h('label', { class: 'chip' },
       h('input', { type: 'checkbox', checked: !off.has(k), onchange: (e) => { if (e.target.checked) off.delete(k); else off.add(k); paint(); } }),
       h('span', label(k), ' ', h('span', { class: 'small mute' }, String(c))))))));
   const input = (key, ph) => h('input', { type: 'text', value: f[key], placeholder: ph, autocomplete: 'off', spellcheck: 'false', oninput: (e) => { f[key] = e.target.value; paint(); } });

@@ -1683,5 +1683,11 @@
 "Сделать группой": "Make a group",
 "Группа подписки «": "The subscription group “",
 "» тоже будет удалена; правила, которые на неё ссылаются, перейдут на direct.": "” will be deleted too; rules that refer to it will switch to direct.",
-"узлов, группа «": "nodes, group “"
+"узлов, группа «": "nodes, group “",
+"отключён": "disabled",
+"Выкл": "Off",
+"Отключить узел": "Disable node",
+"Включить узел": "Enable node",
+"Отключить ": "Disable ",
+"Подписки": "Subscriptions"
 }
