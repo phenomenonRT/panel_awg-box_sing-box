@@ -187,3 +187,71 @@ func TestChannels(t *testing.T) {
 		t.Fatal("Apply без доступного обновления должен отказывать")
 	}
 }
+
+// digestRelease — релиз, где сумма приходит в самом ответе API (поле digest), без SHA256SUMS.txt.
+func digestRelease(t *testing.T, tag, served, signed string, withSums bool) *httptest.Server {
+	t.Helper()
+	sum := sha256.Sum256([]byte(signed))
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/latest":
+			sums := ""
+			if withSums {
+				sums = fmt.Sprintf(`,{"name":"SHA256SUMS.txt","browser_download_url":%q}`, srv.URL+"/sums")
+			}
+			fmt.Fprintf(w, `[{"tag_name":%q,"prerelease":false,"html_url":"https://example.test/r","assets":[{"name":"corepanel-linux-amd64","browser_download_url":%q,"digest":"sha256:%s"}%s]}]`,
+				tag, srv.URL+"/bin", hex.EncodeToString(sum[:]), sums)
+		case "/bin":
+			fmt.Fprint(w, served)
+		case "/sums":
+			t.Error("при наличии суммы от API SHA256SUMS.txt качать не нужно")
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestApplyUsesAPIDigest(t *testing.T) {
+	script := "#!/bin/sh\necho 0.3.0\n"
+	srv := digestRelease(t, "v0.3.0", script, script, false) // SHA256SUMS.txt в релизе нет совсем
+	u, exe, restarts := newUpd(t, srv.URL, "0.1.0")
+	info := u.Check(t.Context())
+	if !info.CanApply || !info.Available {
+		t.Fatalf("с суммой от API обновление должно быть доступно: %+v", info)
+	}
+	if err := u.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if s := wait(t, u); s.Job.Error != "" {
+		t.Fatal(s.Job.Error)
+	}
+	if b, _ := os.ReadFile(exe); !strings.Contains(string(b), "0.3.0") || *restarts != 1 {
+		t.Fatalf("файл не заменён: %q restarts=%d", b, *restarts)
+	}
+}
+
+// Файл не совпал с суммой от GitHub — это подмена: панель не заменяется, временный файл не остаётся.
+func TestApplyRejectsDigestMismatch(t *testing.T) {
+	srv := digestRelease(t, "v0.3.0", "#!/bin/sh\necho evil\n", "#!/bin/sh\necho 0.3.0\n", true)
+	u, exe, restarts := newUpd(t, srv.URL, "0.1.0")
+	if info := u.Check(t.Context()); !info.CanApply {
+		t.Fatalf("%+v", info)
+	}
+	if err := u.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	s := wait(t, u)
+	if !strings.Contains(s.Job.Error, "контрольная сумма не совпала") {
+		t.Fatalf("ожидалась ошибка контрольной суммы, получили %q", s.Job.Error)
+	}
+	if b, _ := os.ReadFile(exe); strings.Contains(string(b), "evil") || *restarts != 0 {
+		t.Fatalf("панель заменена подменой: %q restarts=%d", b, *restarts)
+	}
+	if _, err := os.Stat(exe + ".new"); err == nil {
+		t.Fatal("подменённый файл остался на диске")
+	}
+}

@@ -760,7 +760,6 @@
 "Периодически проверяет узлы и выбирает узел с наименьшей задержкой.": "Periodically tests the nodes and chooses the one with the lowest latency.",
 "Пинг": "Ping",
 "Платформа": "Platform",
-"По одному адресу в строке. Если GitHub недоступен, панель пробует зеркала по порядку, а затем сам GitHub. Используются для ядра, обновления панели и наборов правил (в конфиг ядра попадает первое зеркало). Зеркало видит всё, что вы через него скачиваете, и может подменить файл: берите только те, которым доверяете.": "One address per line. If GitHub is unreachable, the panel tries the mirrors in order, then GitHub itself. Used for the core, panel updates and rule sets (the first mirror goes into the core config). A mirror sees everything you download through it and can swap the file: use only mirrors you trust.",
 "По умолчанию 0: скачать при первом запуске и больше не обновлять.": "Default 0: download on first start and never update again.",
 "По умолчанию раз в сутки. 0 — значение по умолчанию.": "Once a day by default. 0 means the default.",
 "Повторить": "Retry",
@@ -1706,5 +1705,19 @@
 "Отвечает ": "Responding: ",
 ". Быстрейший: «": ". Fastest: “",
 "Ни один узел не ответил": "No node responded",
-"Узлы подписки (": "Subscription nodes ("
+"Узлы подписки (": "Subscription nodes (",
+"По одному адресу в строке. Если GitHub недоступен, панель пробует зеркала по порядку, а затем сам GitHub. Используются для ядра, обновления панели и наборов правил (в конфиг ядра попадает первое зеркало). Зеркало видит всё, что вы через него скачиваете, и может подменить файл, поэтому ядро и обновление панели сверяются с контрольной суммой, которую панель берёт у GitHub напрямую. Берите только те зеркала, которым доверяете.": "One address per line. If GitHub is unreachable, the panel tries the mirrors in order, then GitHub itself. Used for the core, panel updates and rule sets (the first mirror goes into the core config). A mirror sees everything you download through it and can swap the file, so the core and panel updates are checked against a checksum the panel takes from GitHub directly. Use only mirrors you trust.",
+"Ставить через зеркало без проверки контрольной суммы (небезопасно)": "Install via a mirror without checksum verification (unsafe)",
+"Обычно панель берёт контрольную сумму у GitHub напрямую и сверяет с ней файл, скачанный через зеркало. Если GitHub не сообщил сумму, файл через зеркало не ставится: панель пробует только GitHub. Включайте, только если GitHub недоступен совсем, а зеркалу вы доверяете: файл ядра запускается от root.": "Normally the panel takes the checksum from GitHub directly and checks the file downloaded through a mirror against it. If GitHub did not report a checksum, the file is not installed through a mirror: only GitHub is tried. Enable only if GitHub is completely unreachable and you trust the mirror: the core binary runs as root.",
+"зеркала не использовались: GitHub не сообщил контрольную сумму файла, а файл со стороннего зеркала без проверки ставить небезопасно (его запускает root).": "mirrors were not used: GitHub did not report the file checksum, and installing a file from a third-party mirror without verification is unsafe (root runs it).",
+"Задайте прокси или способ загрузки «через ядро/интерфейс» либо разрешите установку без проверки в разделе «Компоненты»": "Set a proxy or the download method “via core/interface”, or allow installing without verification in the “Components” section",
+". Сумму нельзя брать через зеркало (его можно подменить): задайте прокси или способ загрузки «через ядро/интерфейс» либо разрешите установку без проверки в разделе «Компоненты»": ". The checksum cannot be taken through a mirror (it can be forged): set a proxy or the download method “via core/interface”, or allow installing without verification in the “Components” section",
+": контрольная сумма получена от GitHub": ": checksum obtained from GitHub",
+"Файл с зеркала": "File from mirror",
+"не прошёл проверку, пробую следующий адрес…": "failed verification, trying the next address…",
+"или его контрольной суммы": "or its checksum",
+"контрольная сумма не совпала: файл подменён или повреждён": "checksum mismatch: the file was tampered with or corrupted",
+"контрольная сумма не совпала: файл подменён или повреждён (ожидалась": "checksum mismatch: the file was tampered with or corrupted (expected",
+"…, получена": "…, got",
+"пока вход по паролю выключен, панель открывается только по IP-адресу роутера или его локальному имени; откройте её по адресу вида http://192.168.1.1 или включите вход по паролю root в разделе «Система»": "while password login is off, the panel opens only by the router's IP address or its local name; open it at an address like http://192.168.1.1 or enable root password login in the “System” section"
 }

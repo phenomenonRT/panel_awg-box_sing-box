@@ -95,8 +95,8 @@ type Updater struct {
 }
 
 type checkResult struct {
-	info        Info
-	asset, sums string
+	info                Info
+	asset, sums, digest string
 }
 
 func New(version string, info platform.Info, settings func() *model.Settings, restart func() error) *Updater {
@@ -223,8 +223,9 @@ func (u *Updater) CheckChannel(ctx context.Context, target string) Info {
 		Draft      bool   `json:"draft"`
 		Prerelease bool   `json:"prerelease"`
 		Assets     []struct {
-			Name string `json:"name"`
-			URL  string `json:"browser_download_url"`
+			Name   string `json:"name"`
+			URL    string `json:"browser_download_url"`
+			Digest string `json:"digest"` // «sha256:<hex>»: сумма от GitHub API, получена напрямую, а не через зеркало
 		} `json:"assets"`
 	}
 	var list []relT
@@ -261,20 +262,20 @@ func (u *Updater) CheckChannel(ctx context.Context, target string) Info {
 		// При явном переключении на другой канал допускается и более старая версия.
 		info.Available = strings.TrimPrefix(rel.Tag, "v") != strings.TrimPrefix(u.Version, "v")
 	}
-	var asset, sums string
+	var asset, sums, digest string
 	want := "corepanel-linux-" + u.Info.Arch
 	for _, a := range rel.Assets {
 		switch a.Name {
 		case want:
-			asset = a.URL
+			asset, digest = a.URL, mirror.ParseDigest(a.Digest)
 		case "SHA256SUMS.txt":
 			sums = a.URL
 		}
 	}
 	switch {
-	case asset == "" || sums == "":
+	case asset == "" || (sums == "" && digest == ""):
 		if info.Available {
-			info.Reason = "в релизе нет файла " + want + " или SHA256SUMS.txt"
+			info.Reason = "в релизе нет файла " + want + " или его контрольной суммы"
 		}
 	case u.Info.OS == "" || u.Info.Arch == "":
 		info.Reason = "не удалось определить платформу"
@@ -286,7 +287,7 @@ func (u *Updater) CheckChannel(ctx context.Context, target string) Info {
 	}
 	u.mu.Lock()
 	u.last = info
-	u.checks[target] = checkResult{info: info, asset: asset, sums: sums}
+	u.checks[target] = checkResult{info: info, asset: asset, sums: sums, digest: digest}
 	u.mu.Unlock()
 	return info
 }
@@ -331,14 +332,14 @@ func (u *Updater) ApplyChecked(target, latest string) error {
 		u.mu.Unlock()
 		return errors.New("результат проверки устарел или обновление недоступно: проверьте выбранный канал ещё раз")
 	}
-	asset, sums, ver := check.asset, check.sums, check.info.Latest
+	asset, sums, digest, ver := check.asset, check.sums, check.digest, check.info.Latest
 	if target != ChannelRelease && target != ChannelDev || ChannelOf(ver) != target {
 		u.mu.Unlock()
 		return errors.New("результат проверки канала обновлений недействителен")
 	}
 	u.job = Job{Running: true}
 	u.mu.Unlock()
-	go func() { u.finish(u.run(asset, sums, ver)) }()
+	go func() { u.finish(u.run(asset, sums, digest, ver)) }()
 	return nil
 }
 
@@ -353,7 +354,7 @@ func parseSums(body, name string) string {
 	return ""
 }
 
-func (u *Updater) run(assetURL, sumsURL, ver string) error {
+func (u *Updater) run(assetURL, sumsURL, digest, ver string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	cl, err := u.client()
@@ -367,11 +368,20 @@ func (u *Updater) run(assetURL, sumsURL, ver string) error {
 	if r, e := filepath.EvalSymlinks(exe); e == nil {
 		exe = r
 	}
-	mirrors := mirror.List(u.Settings().Download)
-	// get перебирает зеркала по порядку, затем прямой адрес GitHub
-	get := func(link string) (*http.Response, error) {
+	dl := u.Settings().Download
+	mirrors := mirror.List(dl)
+
+	// Ожидаемую сумму берём только у GitHub напрямую: файл панели запускается от root, и зеркало,
+	// которое отдаёт и файл, и «сумму» к нему, могло бы подсунуть что угодно.
+	want := digest
+	if want == "" {
+		links := []string{sumsURL}
+		if dl.AllowUnverified {
+			links = mirror.Variants(mirrors, sumsURL)
+		}
+		u.add("версия " + ver + ": проверяю контрольную сумму")
 		var errs []string
-		for _, v := range mirror.Variants(mirrors, link) {
+		for _, v := range links {
 			req, _ := http.NewRequestWithContext(ctx, "GET", v, nil)
 			resp, err := cl.Do(req)
 			if err == nil && resp.StatusCode != 200 {
@@ -382,50 +392,73 @@ func (u *Updater) run(assetURL, sumsURL, ver string) error {
 				errs = append(errs, mirror.Host(v)+": "+err.Error())
 				continue
 			}
-			return resp, nil
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			resp.Body.Close()
+			if want = parseSums(string(b), "corepanel-linux-"+u.Info.Arch); want == "" {
+				return errors.New("в SHA256SUMS.txt нет суммы для " + u.Info.Arch)
+			}
+			break
 		}
-		return nil, errors.New(strings.Join(errs, "; "))
-	}
-	u.add("версия " + ver + ": проверяю контрольную сумму")
-	resp, err := get(sumsURL)
-	if err != nil {
-		return fmt.Errorf("SHA256SUMS.txt: %v", err)
-	}
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	resp.Body.Close()
-	want := parseSums(string(b), "corepanel-linux-"+u.Info.Arch)
-	if want == "" {
-		return errors.New("в SHA256SUMS.txt нет суммы для " + u.Info.Arch)
+		if want == "" {
+			msg := "SHA256SUMS.txt: " + strings.Join(errs, "; ")
+			if !dl.AllowUnverified && len(mirrors) > 0 {
+				msg += ". Сумму нельзя брать через зеркало (его можно подменить): задайте прокси или способ загрузки «через ядро/интерфейс» либо разрешите установку без проверки в разделе «Компоненты»"
+			}
+			return errors.New(msg)
+		}
+	} else {
+		u.add("версия " + ver + ": контрольная сумма получена от GitHub")
 	}
 
 	tmp := exe + ".new"
 	u.add("скачиваю corepanel-linux-" + u.Info.Arch)
-	resp, err = get(assetURL)
-	if err != nil {
-		return fmt.Errorf("загрузка: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.ContentLength > 0 {
-		if free := platform.FreeMB(filepath.Dir(exe)); free > 0 && int64(free) < resp.ContentLength>>20+1 {
-			return fmt.Errorf("не хватает места рядом с панелью: свободно %d МБ, нужно около %d МБ", free, resp.ContentLength>>20+1)
+	// download качает один адрес в tmp и сверяет сумму; чужой или повреждённый файл не оставляем
+	download := func(link string) error {
+		req, _ := http.NewRequestWithContext(ctx, "GET", link, nil)
+		resp, err := cl.Do(req)
+		if err != nil {
+			return err
 		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		if resp.ContentLength > 0 {
+			if free := platform.FreeMB(filepath.Dir(exe)); free > 0 && int64(free) < resp.ContentLength>>20+1 {
+				return fmt.Errorf("не хватает места рядом с панелью: свободно %d МБ, нужно около %d МБ", free, resp.ContentLength>>20+1)
+			}
+		}
+		f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+		if err != nil {
+			return fmt.Errorf("нельзя записать %s: %v", tmp, err)
+		}
+		h := sha256.New()
+		_, err = io.Copy(io.MultiWriter(f, h), resp.Body)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			os.Remove(tmp)
+			return fmt.Errorf("обрыв загрузки или не хватает места: %v", err)
+		}
+		if got := hex.EncodeToString(h.Sum(nil)); got != want {
+			os.Remove(tmp)
+			return errors.New("контрольная сумма не совпала: файл подменён или повреждён")
+		}
+		return nil
 	}
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-	if err != nil {
-		return fmt.Errorf("нельзя записать %s: %v", tmp, err)
+	var errs []string
+	downloaded := false
+	for _, v := range mirror.Variants(mirrors, assetURL) {
+		if err := download(v); err != nil {
+			errs = append(errs, mirror.Host(v)+": "+err.Error())
+			continue
+		}
+		downloaded = true
+		break
 	}
-	h := sha256.New()
-	_, err = io.Copy(io.MultiWriter(f, h), resp.Body)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("обрыв загрузки или не хватает места: %v", err)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != want {
-		os.Remove(tmp)
-		return errors.New("контрольная сумма не совпала — файл повреждён, обновление отменено")
+	if !downloaded {
+		return fmt.Errorf("загрузка: %s", strings.Join(errs, "; "))
 	}
 	u.add("контрольная сумма верна, проверяю запуск")
 	out, err := exec.CommandContext(ctx, tmp, "version").Output()

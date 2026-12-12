@@ -382,6 +382,10 @@ type Download struct {
 	Via         string   `json:"via"`       // откуда качать: direct, proxy, core, iface
 	Interface   string   `json:"interface"` // Linux-интерфейс для via=iface
 	CorePort    int      `json:"-"`         // mixed-порт ядра для via=core (заполняется при Normalize)
+
+	// AllowUnverified разрешает ставить файл со стороннего зеркала, когда GitHub не сообщил его контрольную сумму.
+	// По умолчанию такие файлы качаются только напрямую с GitHub: зеркало могло бы подменить файл, который панель запускает от root.
+	AllowUnverified bool `json:"allow_unverified,omitempty"`
 }
 
 // Способы загрузки обновлений и компонентов.

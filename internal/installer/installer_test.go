@@ -5,7 +5,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -345,5 +348,101 @@ func TestInstallTargetsKeepsFirstFailure(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("в ошибке нет %q: %v", want, err)
 		}
+	}
+}
+
+func sha(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+
+// Зеркало подменило файл: сверка с суммой GitHub отбрасывает его и берёт следующий адрес.
+func TestFetchExtractRejectsTamperedMirror(t *testing.T) {
+	good := append([]byte("\x7fELF"), []byte("genuine-binary")...)
+	evil := append([]byte("\x7fELF"), []byte("evil-binary!!")...)
+	mirrorSrv := serveArchive(t, "m", evil)
+	defer mirrorSrv.Close()
+	directSrv := serveArchive(t, "d", good)
+	defer directSrv.Close()
+	in := New(platform.Info{})
+	dst := filepath.Join(t.TempDir(), "amnezia-box.new")
+
+	tg := target{URLs: []string{mirrorSrv.URL, directSrv.URL}, Digest: sha(good)}
+	if err := in.fetchExtract(context.Background(), directSrv.Client(), tg, model.CoreAmnezia, dst); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dst); !bytes.Equal(b, good) {
+		t.Fatalf("осталась подмена: %q", b)
+	}
+
+	// подмена только на зеркале и других адресов нет — установка не проходит, файла не остаётся
+	_ = os.Remove(dst)
+	err := in.fetchExtract(context.Background(), mirrorSrv.Client(), target{URLs: []string{mirrorSrv.URL}, Digest: sha(good)}, model.CoreAmnezia, dst)
+	if err == nil || !strings.Contains(err.Error(), "контрольная сумма не совпала") {
+		t.Fatalf("ожидалась ошибка контрольной суммы, получили %v", err)
+	}
+	if _, serr := os.Stat(dst); serr == nil {
+		t.Fatal("подменённый файл остался на диске")
+	}
+
+	// архив sing-box: сумма считается по всему архиву, а не только по распакованному файлу
+	var tb bytes.Buffer
+	tw := tar.NewWriter(&tb)
+	_ = tw.WriteHeader(&tar.Header{Name: "sing-box-1/sing-box", Mode: 0o755, Size: int64(len(good)), Typeflag: tar.TypeReg})
+	_, _ = tw.Write(good)
+	_ = tw.WriteHeader(&tar.Header{Name: "sing-box-1/LICENSE", Mode: 0o644, Size: 3, Typeflag: tar.TypeReg})
+	_, _ = tw.Write([]byte("lic"))
+	_ = tw.Close()
+	archive := gz(t, tb.Bytes())
+	srv := serveArchive(t, "s.tgz", archive)
+	defer srv.Close()
+	if err := in.fetchExtract(context.Background(), srv.Client(), target{URLs: []string{srv.URL}, Digest: sha(archive)}, model.CoreSingbox, filepath.Join(t.TempDir(), "sb")); err != nil {
+		t.Fatalf("верная сумма архива отвергнута: %v", err)
+	}
+	if err := in.fetchExtract(context.Background(), srv.Client(), target{URLs: []string{srv.URL}, Digest: sha(good)}, model.CoreSingbox, filepath.Join(t.TempDir(), "sb")); err == nil {
+		t.Fatal("неверная сумма архива принята")
+	}
+}
+
+func TestTrustedSources(t *testing.T) {
+	gh := "https://github.com/o/r/releases/download/v1/x"
+	urls := []string{"https://ghfast.top/" + gh, "http://evil.example/" + gh, gh}
+	d := model.Download{}
+	if got, note := trusted(urls, "", d); len(got) != 1 || got[0] != gh || note == "" {
+		t.Fatalf("без суммы должны остаться только адреса GitHub: %v %q", got, note)
+	}
+	if got, note := trusted(urls, strings.Repeat("a", 64), d); len(got) != 3 || note != "" {
+		t.Fatalf("с суммой годятся все адреса: %v %q", got, note)
+	}
+	d.AllowUnverified = true
+	if got, note := trusted(urls, "", d); len(got) != 3 || note != "" {
+		t.Fatalf("по разрешению годятся все адреса: %v %q", got, note)
+	}
+}
+
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// resolve берёт сумму из ответа API и без неё не отдаёт зеркала.
+func TestResolveUsesAPIDigest(t *testing.T) {
+	sum := strings.Repeat("b", 64)
+	body := `{"tag_name":"v1.0.0","assets":[` +
+		`{"name":"amnezia-box-linux-arm64","browser_download_url":"https://github.com/phenomenonRT/amnezia-box/releases/download/v1.0.0/amnezia-box-linux-arm64","size":10,"digest":"sha256:` + sum + `"},` +
+		`{"name":"amnezia-box-linux-arm64-plain","browser_download_url":"https://github.com/phenomenonRT/amnezia-box/releases/download/v1.0.0/amnezia-box-linux-arm64-plain","size":10}]}`
+	c := &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
+	})}
+	in := New(platform.Info{Arch: "arm64"})
+	d := model.Download{Mirrors: []string{"https://ghfast.top/"}}
+	tgs, err := in.resolve(context.Background(), c, d, model.CoreAmnezia, "")
+	if err != nil || len(tgs) != 2 {
+		t.Fatalf("resolve: %v %v", tgs, err)
+	}
+	if tgs[0].Digest != sum || len(tgs[0].URLs) != 2 || tgs[0].Note != "" {
+		t.Fatalf("у файла с суммой должны быть зеркало и прямой адрес: %+v", tgs[0])
+	}
+	if tgs[1].Digest != "" || len(tgs[1].URLs) != 1 || !strings.HasPrefix(tgs[1].URLs[0], "https://github.com/") || tgs[1].Note == "" {
+		t.Fatalf("у файла без суммы зеркало должно быть отброшено: %+v", tgs[1])
 	}
 }

@@ -6,10 +6,13 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"debug/elf"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"os"
@@ -287,9 +290,10 @@ func httpClient(d model.Download) (*http.Client, error) {
 type release struct {
 	Tag    string `json:"tag_name"`
 	Assets []struct {
-		Name string `json:"name"`
-		URL  string `json:"browser_download_url"`
-		Size int64  `json:"size"`
+		Name   string `json:"name"`
+		URL    string `json:"browser_download_url"`
+		Size   int64  `json:"size"`
+		Digest string `json:"digest"` // «sha256:<hex>»: сумма от GitHub, по ней проверяем файл, скачанный в том числе с зеркала
 	} `json:"assets"`
 }
 
@@ -338,6 +342,25 @@ type target struct {
 	Name    string
 	Size    int64
 	Version string
+	Digest  string // ожидаемая sha256 файла (строчный hex) из ответа GitHub API; пусто — суммы нет
+	Note    string // почему часть адресов отброшена (для сообщения об ошибке)
+}
+
+// noDigestNote объясняет, почему зеркала не использовались.
+const noDigestNote = "зеркала не использовались: GitHub не сообщил контрольную сумму файла, а файл со стороннего зеркала без проверки ставить небезопасно (его запускает root). " +
+	"Задайте прокси или способ загрузки «через ядро/интерфейс» либо разрешите установку без проверки в разделе «Компоненты»"
+
+// trusted решает, откуда можно качать файл. Есть сумма от GitHub — годятся все адреса, подмену зеркалом
+// поймает сверка. Суммы нет — только прямые адреса GitHub, если пользователь не разрешил иное.
+func trusted(urls []string, digest string, d model.Download) (out []string, note string) {
+	if digest != "" || d.AllowUnverified {
+		return urls, ""
+	}
+	out = mirror.DirectOnly(urls)
+	if len(out) < len(urls) {
+		note = noDigestNote
+	}
+	return out, note
 }
 
 // resolve находит файл для загрузки: сначала через GitHub API, затем по шаблону имени.
@@ -366,7 +389,9 @@ func (in *Installer) resolve(ctx context.Context, c *http.Client, d model.Downlo
 		for _, name := range picked {
 			for _, a := range rel.Assets {
 				if a.Name == name {
-					out = append(out, target{URLs: mirror.Variants(mirror.List(d), a.URL), Name: name, Size: a.Size, Version: strings.TrimPrefix(rel.Tag, "v")})
+					digest := mirror.ParseDigest(a.Digest)
+					urls, note := trusted(mirror.Variants(mirror.List(d), a.URL), digest, d)
+					out = append(out, target{URLs: urls, Name: name, Size: a.Size, Version: strings.TrimPrefix(rel.Tag, "v"), Digest: digest, Note: note})
 				}
 			}
 		}
@@ -396,7 +421,8 @@ func (in *Installer) resolve(ctx context.Context, c *http.Client, d model.Downlo
 		} else {
 			name = fmt.Sprintf("sing-box-%s-linux-%s.tar.gz", ver, v)
 		}
-		all := mirror.Variants(mirror.List(d), fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", repo, tag, name))
+		// API недоступен, суммы нет: зеркала допускаются только по явному разрешению пользователя
+		all, note := trusted(mirror.Variants(mirror.List(d), fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", repo, tag, name)), "", d)
 		for i, u := range all {
 			req, _ := http.NewRequestWithContext(ctx, "HEAD", u, nil)
 			req.Header.Set("User-Agent", "corepanel")
@@ -408,7 +434,7 @@ func (in *Installer) resolve(ctx context.Context, c *http.Client, d model.Downlo
 			if resp.StatusCode == 200 {
 				// рабочий адрес первым, остальные — запасные на случай обрыва
 				urls := append([]string{u}, append(append([]string{}, all[:i]...), all[i+1:]...)...)
-				out = append(out, target{URLs: urls, Name: name, Size: resp.ContentLength, Version: ver})
+				out = append(out, target{URLs: urls, Name: name, Size: resp.ContentLength, Version: ver, Note: note})
 				break
 			}
 		}
@@ -708,9 +734,32 @@ func (in *Installer) fetchExtract(ctx context.Context, c *http.Client, tg target
 				j.Message = "Скачиваю и распаковываю " + tg.Name + " (" + mirror.Host(u) + ")"
 			})
 		}
-		return in.extractBody(resp, tg, core, dst)
+		err = in.extractBody(resp, tg, core, dst)
+		var de digestError
+		if errors.As(err, &de) {
+			// файл с этого адреса подменён или испорчен — пробуем следующий (зеркало не должно ломать установку)
+			errs = append(errs, mirror.Host(u)+": "+err.Error())
+			if i+1 < len(tg.URLs) {
+				in.Job.set(func(j *Job) {
+					j.Message = "Файл с зеркала " + mirror.Host(u) + " не прошёл проверку, пробую следующий адрес…"
+				})
+			}
+			continue
+		}
+		return err
 	}
-	return fmt.Errorf("загрузка не удалась: %s", strings.Join(errs, "; "))
+	msg := "загрузка не удалась: " + strings.Join(errs, "; ")
+	if tg.Note != "" {
+		msg += " (" + tg.Note + ")"
+	}
+	return errors.New(msg)
+}
+
+// digestError — скачанный файл не совпал с суммой GitHub.
+type digestError struct{ want, got string }
+
+func (e digestError) Error() string {
+	return "контрольная сумма не совпала: файл подменён или повреждён (ожидалась " + e.want[:12] + "…, получена " + e.got[:12] + "…)"
 }
 
 func (in *Installer) extractBody(resp *http.Response, tg target, core, dst string) error {
@@ -719,7 +768,33 @@ func (in *Installer) extractBody(resp *http.Response, tg target, core, dst strin
 	if total <= 0 {
 		total = tg.Size
 	}
-	body := io.TeeReader(resp.Body, &progressWriter{in: in, total: total})
+	var src io.Reader = resp.Body
+	var sum hash.Hash
+	if tg.Digest != "" {
+		sum = sha256.New()
+		src = io.TeeReader(src, sum)
+	}
+	body := io.TeeReader(src, &progressWriter{in: in, total: total})
+	if err := in.extractStream(body, core, dst); err != nil {
+		return err
+	}
+	if sum == nil {
+		return nil
+	}
+	// сумма считается по всему файлу: дочитываем то, что распаковщик не тронул (хвост архива)
+	if _, err := io.Copy(io.Discard, body); err != nil {
+		_ = os.Remove(dst)
+		return fmt.Errorf("обрыв загрузки: %v", err)
+	}
+	if got := hex.EncodeToString(sum.Sum(nil)); got != tg.Digest {
+		_ = os.Remove(dst) // до проверки файл не запускается, поэтому подмена не успевает выполниться
+		return digestError{want: tg.Digest, got: got}
+	}
+	return nil
+}
+
+// extractStream пишет в dst бинарник из потока (amnezia-box: готовый файл, sing-box: tar.gz).
+func (in *Installer) extractStream(body io.Reader, core, dst string) error {
 	if core == model.CoreAmnezia {
 		return writeRaw(body, dst)
 	}

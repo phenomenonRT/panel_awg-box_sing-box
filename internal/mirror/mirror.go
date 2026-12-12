@@ -3,6 +3,7 @@ package mirror
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -61,6 +62,31 @@ func IsGitHub(raw string) bool {
 		return true
 	}
 	return false
+}
+
+// ParseDigest разбирает поле digest из ответа GitHub API («sha256:<hex>») и возвращает сумму
+// строчными буквами; пусто, если суммы нет или формат другой.
+func ParseDigest(s string) string {
+	algo, sum, ok := strings.Cut(strings.TrimSpace(s), ":")
+	sum = strings.ToLower(strings.TrimSpace(sum))
+	if !ok || !strings.EqualFold(algo, "sha256") || len(sum) != 64 {
+		return ""
+	}
+	if _, err := hex.DecodeString(sum); err != nil {
+		return ""
+	}
+	return sum
+}
+
+// DirectOnly оставляет адреса прямо на серверах GitHub: такой файл защищён TLS, и доверять посреднику не нужно.
+func DirectOnly(urls []string) []string {
+	var out []string
+	for _, u := range urls {
+		if IsGitHub(u) {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // Apply добавляет префикс зеркала перед адресом.
