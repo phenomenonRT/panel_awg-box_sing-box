@@ -3,6 +3,7 @@ import { get, post } from '../api.js';
 import * as st from '../state.js';
 import { loadAwgStates, awgBadge, delayClass } from '../awgstatus.js';
 import { pickNodes, applyFilter, coreSupports } from '../importfilter.js';
+import { MODES, DEFAULT_PROBE, modeOpts, probePick, newGroup } from '../groupkit.js';
 
 const S = st.S;
 export const TYPES = [['vless', 'VLESS'], ['vmess', 'VMess'], ['trojan', 'Trojan'], ['shadowsocks', 'Shadowsocks'], ['hysteria2', 'Hysteria2'], ['tuic', 'TUIC'], ['wireguard', 'WireGuard'], ['awg', 'AmneziaWG'], ['mieru', 'Mieru'], ['hysteria', 'Hysteria'], ['snell', 'Snell'], ['anytls', 'AnyTLS'], ['ssh', 'SSH'], ['socks', 'SOCKS5'], ['http', 'HTTP'], ['iface', 'Системный VPN (интерфейс)']];
@@ -37,29 +38,39 @@ export default async function (root) {
   // проверкой раз в интервал группы, а клик по значению проверяет узел прямо здесь и сразу.
   const delays = {}, delayErr = {}, hist = {}, busyPing = {};
   const busyInterfaceRestart = new Set();
+  const pingCells = new Map(); // имя узла → ячейка таблицы: при проверке меняется только она, а не вся таблица
+  let known = null; // имена, о которых знает запущенное ядро; null — ядро не ответило
   const TEST_URL = 'https://www.gstatic.com/generate_204';
   let pingsAlive = true, pingT = 0;
+  const inCore = (n) => known === null || known.has(n.name);
   async function loadPings() {
     try {
       const r = await get('api/clash/proxies');
       const list = (r && r.proxies) || {};
+      known = new Set(Object.keys(list));
       for (const n of s.nodes) {
         const p = list[n.name];
         const hlast = p && p.history && p.history.length ? p.history[p.history.length - 1] : null;
         if (hlast && hlast.delay > 0) hist[n.name] = hlast.delay; else delete hist[n.name];
       }
-      if (pingsAlive) drawTable();
-    } catch (e) { /* ядро остановлено — покажем прочерки */ }
+    } catch (e) { known = null; /* ядро остановлено — покажем прочерки */ }
+    if (pingsAlive) paintPings();
   }
   // Настройки проверки берём у первой не-selector группы, где есть узел (адрес и таймаут, как на обзоре).
   const pingCfg = (name) => (s.groups || []).find((g) => g.type && g.type !== 'selector' && (g.members || []).includes(name)) || null;
+  const pingReason = (e) => { const m = (e && e.message) || 'ошибка'; return /not found|не найден/i.test(m) ? 'ядро не знает этого узла — нажмите «Сохранить и применить»' : m; };
   // Проверка задержки: предел панели 30 с (ядро не принимает больше), для узла-интерфейса до трёх
   // попыток — туннели вроде WARP теряют первый пакет после простоя, берём лучший результат.
-  async function checkPing(n) {
+  const inflight = new Map(); // проверка узла уже идёт (например, нажали «Проверить все» во время одиночной) — ждём её, а не шлём вторую
+  function pingOne(n) {
+    if (!inflight.has(n.name)) inflight.set(n.name, pingRun(n).finally(() => inflight.delete(n.name)));
+    return inflight.get(n.name);
+  }
+  async function pingRun(n) {
     const cfg = pingCfg(n.name);
     const url = (cfg && cfg.url) || TEST_URL;
     const ms = Math.min(30000, Math.max(1000, Number(cfg && cfg.timeout) || 10000));
-    busyPing[n.name] = true; drawTable();
+    busyPing[n.name] = true; repaintPing(n);
     const max = n.type === 'iface' ? 3 : 1;
     let best = 0, lastErr = '';
     for (let attempt = 0; attempt < max; attempt++) {
@@ -68,24 +79,65 @@ export default async function (root) {
         const d = (r && r.delay) || 0;
         if (d > 0 && (best === 0 || d < best)) best = d;
         if (n.type !== 'iface' || (best > 0 && best < 900)) break; // меньше секунды — туннель уже разогрет, хватит
-      } catch (e) { lastErr = (e && e.message) || 'ошибка'; }
+      } catch (e) { lastErr = pingReason(e); }
     }
-    if (!pingsAlive) return;
     busyPing[n.name] = false;
     if (best > 0) { delays[n.name] = best; delete delayErr[n.name]; }
-    else { delays[n.name] = 0; delayErr[n.name] = lastErr || 'нет ответа'; toast('Узел «' + n.name + '» не ответил: ' + delayErr[n.name], 'err'); }
-    drawTable();
+    else { delays[n.name] = 0; delayErr[n.name] = lastErr || 'нет ответа'; }
+    repaintPing(n);
+    return best;
   }
+  async function checkPing(n) {
+    const best = await pingOne(n);
+    if (!best && pingsAlive) toast('Узел «' + n.name + '» не ответил: ' + delayErr[n.name], 'err');
+  }
+  // Проверка нескольких узлов: шесть запросов одновременно, итог одним уведомлением.
+  const bulkPing = { running: false, done: 0, total: 0, label: null };
+  async function checkMany(list) {
+    if (bulkPing.running) return;
+    if (!S.status || S.status.state !== 'running') { toast('Ядро не запущено: запустите его, чтобы проверить задержку', 'warn'); return; }
+    const live = list.filter((n) => !n.disabled);
+    const todo = live.filter(inCore);
+    const notApplied = live.length - todo.length;
+    if (!todo.length) { toast(notApplied ? 'Ядро ещё не знает этих узлов: нажмите «Сохранить и применить»' : 'Нет включённых узлов для проверки', 'warn'); return; }
+    Object.assign(bulkPing, { running: true, done: 0, total: todo.length });
+    drawTable();
+    const queue = [...todo];
+    const worker = async () => {
+      while (queue.length && pingsAlive) {
+        await pingOne(queue.shift());
+        bulkPing.done++;
+        if (bulkPing.label) bulkPing.label.textContent = 'Проверено ' + bulkPing.done + ' из ' + bulkPing.total + '…';
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, todo.length) }, worker));
+    bulkPing.running = false;
+    if (!pingsAlive) return;
+    drawTable();
+    const ok = todo.filter((n) => delays[n.name] > 0).sort((a, b) => delays[a.name] - delays[b.name]);
+    toast(ok.length
+      ? 'Отвечает ' + ok.length + ' из ' + todo.length + '. Быстрейший: «' + ok[0].name + '», ' + delays[ok[0].name] + ' мс' + (notApplied ? '. Ещё не применены: ' + notApplied : '')
+      : 'Ни один узел не ответил', ok.length ? 'ok' : 'err');
+  }
+  const pingValue = (n) => { const v = delays[n.name] !== undefined ? delays[n.name] : hist[n.name]; return v > 0 ? v : Infinity; };
   function pingCell(n) {
     const running = S.status && S.status.state === 'running' && !n.disabled;
+    if (!running) return h('span', { class: 'small mute', title: n.disabled ? 'Узел выключен' : 'Ядро не запущено' }, '—');
+    if (!inCore(n)) return h('span', { class: 'small mute', title: 'Запущенное ядро ещё не знает об этом узле. Нажмите «Сохранить и применить» — после этого его можно будет проверить.' }, 'не применён');
     const d = delays[n.name] !== undefined ? delays[n.name] : hist[n.name];
     const lab = busyPing[n.name] ? '…' : d === undefined ? '—' : d > 0 ? d + ' мс' : 'сбой';
-    if (!running) return h('span', { class: 'small mute', title: n.disabled ? 'Узел выключен' : 'Ядро не запущено' }, '—');
+    const cfg = pingCfg(n.name);
     const title = (delayErr[n.name] ? 'Ошибка проверки: ' + delayErr[n.name] + '. ' : '') +
-      'Задержка из последних проверок. Нажмите, чтобы проверить сейчас.';
+      'Задержка из последних проверок. Нажмите, чтобы проверить сейчас (адрес проверки: ' + ((cfg && cfg.url) || TEST_URL) + ').';
     return h('button', { type: 'button', class: 'chip ' + delayClass(d), disabled: !!busyPing[n.name], title,
       'aria-label': 'Проверить задержку узла ' + n.name, onclick: () => checkPing(n) }, h('small', lab));
   }
+  // Меняем одну ячейку: так не сбивается фокус и не перерисовывается вся таблица на сотни узлов.
+  function repaintPing(n) {
+    const td = pingCells.get(n.name);
+    if (td && td.isConnected) clear(td).append(pingCell(n));
+  }
+  function paintPings() { if (sortFast) drawTable(); else for (const n of s.nodes) repaintPing(n); }
   async function restartInterface(n) {
     if (!(await confirmBox('Перезапустить интерфейс OpenWrt «' + n.bind_interface + '»? Подключение временно прервётся. Ядро amnezia-box останется запущенным. Совместимо с интерфейсами, которыми управляет OpenWrt. Это действие затронет все узлы, привязанные к этому интерфейсу.', 'Перезапустить', true))) return;
     busyInterfaceRestart.add(n.bind_interface); drawTable();
@@ -111,12 +163,21 @@ export default async function (root) {
   // Выбранные для массовых действий узлы (по имени).
   const picked = new Set();
   const matches = (n) => !query || (n.name + ' ' + n.server + ' ' + n.type).toLowerCase().includes(query);
+  let sortFast = false; // порядок только на экране: порядок узлов в настройках не меняется
+  const sortBtn = h('button', { type: 'button', class: 'btn sm', hidden: true, 'aria-pressed': 'false',
+    title: 'Показать сначала узлы с наименьшей задержкой. Порядок узлов в настройках не меняется.', onclick: () => { sortFast = !sortFast; drawTable(); } }, 'Сначала быстрые');
   function drawTable() {
     clear(tableBox);
+    pingCells.clear();
     for (const name of [...picked]) if (!s.nodes.some((n) => n.name === name)) picked.delete(name);
     if (!s.nodes.length) { tableBox.append(h('div', { class: 'empty' }, 'Узлов пока нет. Добавьте подписку или ссылки в поле выше.')); return; }
-    const visible = s.nodes.filter(matches);
+    let rows = s.nodes.map((n, i) => [n, i]).filter(([n]) => matches(n));
+    const visible = rows.map(([n]) => n);
+    if (sortFast) rows = rows.sort((a, b) => pingValue(a[0]) - pingValue(b[0]) || a[1] - b[1]);
     const allPicked = visible.length > 0 && visible.every((n) => picked.has(n.name));
+    const responding = s.nodes.filter((n) => !n.disabled && pingValue(n) < Infinity);
+    bulkPing.label = bulkPing.running ? h('span', { class: 'small mute' }, 'Проверено ' + bulkPing.done + ' из ' + bulkPing.total + '…') : null;
+    sortBtn.classList.toggle('on', sortFast); sortBtn.setAttribute('aria-pressed', String(sortFast));
     const bulk = h('div', { class: 'bulk' + (picked.size ? ' on' : '') },
       h('label', { class: 'chk' },
         h('input', { type: 'checkbox', checked: allPicked, 'aria-label': 'Выбрать все показанные узлы', onchange: (e) => {
@@ -125,23 +186,33 @@ export default async function (root) {
         } }), query ? 'Выбрать все найденные (' + visible.length + ')' : 'Выбрать все'),
       picked.size ? [
         h('span', { class: 'bulk-n' }, 'Выбрано: ' + picked.size),
-        h('button', { class: 'btn sm danger', onclick: delPicked }, 'Удалить выбранные'),
+        h('button', { class: 'btn sm', title: 'Собрать выбранные узлы в новую группу или добавить в существующую', onclick: groupPicked }, 'В группу…'),
+        h('button', { class: 'btn sm', disabled: bulkPing.running, title: 'Проверить задержку выбранных узлов', onclick: () => checkMany(s.nodes.filter((n) => picked.has(n.name))) }, bulkPing.running ? 'Проверяю…' : 'Проверить'),
         h('button', { class: 'btn sm', onclick: () => setPickedOff(true) }, 'Отключить'),
         h('button', { class: 'btn sm', onclick: () => setPickedOff(false) }, 'Включить'),
+        h('button', { class: 'btn sm danger', onclick: delPicked }, 'Удалить'),
         h('button', { class: 'btn sm', onclick: () => { picked.clear(); drawTable(); } }, 'Снять выбор'),
-      ] : null);
+      ] : [
+        h('span', { class: 'bulk-r' }, bulkPing.label),
+        responding.length ? h('button', { type: 'button', class: 'btn sm', title: 'Отметить узлы, которые ответили на проверку', onclick: () => { for (const n of responding) picked.add(n.name); drawTable(); } }, 'Выбрать отвечающие (' + responding.length + ')') : null,
+        h('button', { type: 'button', class: 'btn sm', disabled: bulkPing.running, title: 'Проверить задержку всех включённых узлов', onclick: () => checkMany(s.nodes) }, bulkPing.running ? 'Проверяю…' : 'Проверить все'),
+      ]);
     tableBox.append(bulk, h('div', { class: 'tw' }, h('table', { class: 'nodes' },
       h('thead', h('tr', h('th', { class: 'sel' }, ''), h('th', 'Узел'), h('th', 'Пинг'), h('th', ''))),
-      h('tbody', s.nodes.map((n, i) => (!matches(n) ? null : h('tr', { class: n.disabled ? 'off' : '' },
-        h('td', { class: 'sel' }, h('input', { type: 'checkbox', checked: picked.has(n.name), 'aria-label': 'Выбрать ' + n.name, onchange: (e) => { e.target.checked ? picked.add(n.name) : picked.delete(n.name); drawTable(); } })),
-        h('td', h('div', { class: 'nb' }, n.name, n.disabled ? h('span', { class: 'badge', style: 'margin-left:8px' }, 'отключён') : null), h('div', { class: 'small mute' }, nodeMeta(n))),
-        h('td', { class: 'nowrap' }, pingCell(n)),
-        h('td', { class: 'act' },
-          n.type === 'iface' && S.system && S.system.platform && S.system.platform.os === 'openwrt' ? h('button', { class: 'btn sm', disabled: busyInterfaceRestart.has(n.bind_interface), title: 'Перезапустить интерфейс через OpenWrt netifd, не перезапуская ядро', 'aria-label': 'Перезапустить интерфейс ' + n.bind_interface, onclick: () => restartInterface(n) }, busyInterfaceRestart.has(n.bind_interface) ? 'Перезапуск…' : '↻ Интерфейс') : null, ' ',
-          h('button', { class: 'btn sm', onclick: () => editNode(i) }, 'Изменить'), ' ',
-          h('button', { class: 'btn sm', title: n.disabled ? 'Включить узел' : 'Отключить узел', 'aria-label': (n.disabled ? 'Включить ' : 'Отключить ') + n.name, onclick: () => { n.disabled = !n.disabled; st.touch(); drawTable(); } }, n.disabled ? 'Вкл' : 'Выкл'), ' ',
-          h('button', { class: 'btn sm', title: 'Дублировать', onclick: () => dup(i) }, '⧉'), ' ',
-          h('button', { class: 'btn sm danger', 'aria-label': 'Удалить ' + n.name, onclick: () => del(i) }, '✕')))))))));
+      h('tbody', rows.map(([n, i]) => {
+        const ping = h('td', { class: 'nowrap' }, pingCell(n));
+        pingCells.set(n.name, ping);
+        return h('tr', { class: n.disabled ? 'off' : '' },
+          h('td', { class: 'sel' }, h('input', { type: 'checkbox', checked: picked.has(n.name), 'aria-label': 'Выбрать ' + n.name, onchange: (e) => { e.target.checked ? picked.add(n.name) : picked.delete(n.name); drawTable(); } })),
+          h('td', h('div', { class: 'nb' }, n.name, n.disabled ? h('span', { class: 'badge', style: 'margin-left:8px' }, 'отключён') : null), h('div', { class: 'small mute' }, nodeMeta(n))),
+          ping,
+          h('td', { class: 'act' },
+            n.type === 'iface' && S.system && S.system.platform && S.system.platform.os === 'openwrt' ? h('button', { class: 'btn sm', disabled: busyInterfaceRestart.has(n.bind_interface), title: 'Перезапустить интерфейс через OpenWrt netifd, не перезапуская ядро', 'aria-label': 'Перезапустить интерфейс ' + n.bind_interface, onclick: () => restartInterface(n) }, busyInterfaceRestart.has(n.bind_interface) ? 'Перезапуск…' : '↻ Интерфейс') : null, ' ',
+            h('button', { class: 'btn sm', onclick: () => editNode(i) }, 'Изменить'), ' ',
+            h('button', { class: 'btn sm', title: n.disabled ? 'Включить узел' : 'Отключить узел', 'aria-label': (n.disabled ? 'Включить ' : 'Отключить ') + n.name, onclick: () => { n.disabled = !n.disabled; st.touch(); drawTable(); } }, n.disabled ? 'Вкл' : 'Выкл'), ' ',
+            h('button', { class: 'btn sm', title: 'Дублировать', onclick: () => dup(i) }, '⧉'), ' ',
+            h('button', { class: 'btn sm danger', 'aria-label': 'Удалить ' + n.name, onclick: () => del(i) }, '✕')));
+      })))));
   }
   function setPickedOff(off) {
     for (const n of s.nodes) if (picked.has(n.name)) n.disabled = off;
@@ -162,7 +233,7 @@ export default async function (root) {
     picked.clear(); st.pruneRefs(); st.touch(); redraw();
     toast('Удалено узлов: ' + names.size + '. Сохраните настройки.', 'ok');
   }
-  function takenNames() { return new Set([...s.nodes.map((n) => n.name), ...s.groups.map((g) => g.name)]); }
+  function takenNames() { return new Set([...s.nodes.map((n) => n.name), ...s.groups.map((g) => g.name), 'direct', 'block']); }
   function dup(i) {
     const c = JSON.parse(JSON.stringify(s.nodes[i]));
     c.name = st.uniqueName(c.name + ' копия', takenNames());
@@ -178,7 +249,7 @@ export default async function (root) {
     s.nodes.splice(i, 1); st.pruneRefs(); st.touch(); redraw();
   }
   const count = h('span', { class: 'mute small' });
-  function redraw() { searchBox.hidden = s.nodes.length <= 8; count.textContent = 'Узлов: ' + s.nodes.length; drawTable(); }
+  function redraw() { searchBox.hidden = s.nodes.length <= 8; sortBtn.hidden = s.nodes.length < 2; count.textContent = 'Узлов: ' + s.nodes.length; drawTable(); }
 
   // ---- импорт ----
   const imp = { text: '', url: '', agent: 'auto', custom: '' };
@@ -200,22 +271,118 @@ export default async function (root) {
       unsupported.length ? note('warn', h('b', 'Не поддерживается и пропущено: ' + unsupported.length), byReason(unsupported)) : null,
       broken.length ? note('err', h('b', 'Не удалось разобрать (' + broken.length + '):'), byReason(broken)) : null);
   }
+  // ---- куда добавить ----
+  // Для добавляемых узлов: только в список, в новую группу или в существующую. Для подписки «новая
+  // группа» — её отдельная группа, а «в группу» — эта группа одной строкой внутри существующей.
+  const newDest = () => ({ mode: '', name: '', type: 'urltest', url: DEFAULT_PROBE, into: '', main: null });
+  const plainGroups = () => s.groups.filter((g) => !st.subscriptionOf(g.name));
+  // Первая созданная группа по умолчанию становится основной: иначе трафик остаётся «напрямую».
+  const wantMain = (d) => (d.main === null ? !s.groups.length : !!d.main);
+  let destSeq = 0;
+  function destForm(d, o = {}) {
+    const id = ++destSeq;
+    const el = h('div', { class: 'dest' });
+    const isSub = () => !!(o.sub && o.sub());
+    const fallback = () => (o.none === false || isSub() ? 'new' : 'none');
+    const mode = () => { const m = d.mode || fallback(); return m === 'into' && !plainGroups().length ? fallback() : m; };
+    const base = () => (o.base ? o.base() : s.groups.length ? 'Группа' : 'Proxy');
+    let nameIn = null;
+    const info = (m, sub) => ({
+      none: sub ? 'Подписка сохранится, её узлы появятся в списке. Собрать их в группу можно позже кнопкой «Сделать группой…».' : 'Узлы появятся в списке ниже. В группу их можно добавить позже.',
+      new: sub ? 'Все узлы подписки соберутся в отдельную группу: её можно проверять, выбирать в маршрутах и добавлять в другие группы. Состав обновляется вместе с подпиской.' : 'Все узлы соберутся в новую группу.',
+      into: sub ? 'Подписка станет участником выбранной группы одной строкой — со всеми своими узлами внутри. Состав обновляется вместе с подпиской.' : 'Узлы станут участниками выбранной группы.',
+    })[m];
+    const mainBox = () => h('div',
+      h('label', { class: 'check' },
+        h('input', { type: 'checkbox', checked: wantMain(d), onchange: (e) => { d.main = e.target.checked; } }),
+        h('span', 'Сделать основной: через неё пойдёт весь трафик без правил')),
+      h('p', { class: 'small mute', style: 'margin:-4px 0 8px 24px' }, 'Сейчас такой трафик идёт напрямую, мимо VPN.'));
+    function newFields() {
+      nameIn = h('input', { type: 'text', value: d.name, placeholder: base(), autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Название группы', oninput: (e) => { d.name = e.target.value; } });
+      const typeSel = h('select', { 'aria-label': 'Как выбирать узел', onchange: (e) => { d.type = e.target.value; draw(); } },
+        modeOpts().map(([v, t]) => h('option', { value: v, selected: v === d.type }, t)));
+      return h('div',
+        fgrid(field('Название группы', nameIn, 'Можно оставить пустым: имя подставится само.'), field('Как выбирать узел', typeSel)),
+        h('p', { class: 'small mute', style: 'margin:-2px 0 10px' }, (MODES[d.type] || {}).hint || ''),
+        d.type === 'selector' ? null : field('Чем проверять доступность узла', probePick(d, null, () => {}),
+          'Ядро делает запрос по этому адресу через каждый узел и измеряет время ответа. ICMP-пинг ядро не умеет, поэтому используется HTTP(S). Адреса «по IP» работают, даже если DNS не отвечает. Интервал проверки и остальное можно поменять на странице «Группы».'),
+        s.final === 'direct' ? mainBox() : null);
+    }
+    function intoFields(sub) {
+      const list = plainGroups();
+      if (!list.some((g) => g.name === d.into)) d.into = list[0].name;
+      return h('div',
+        field('Группа', h('select', { 'aria-label': 'В какую группу добавить', onchange: (e) => { d.into = e.target.value; } },
+          list.map((g) => h('option', { value: g.name, selected: g.name === d.into }, g.name + ' — ' + ((MODES[g.type] || {}).name || g.type) + ', участников: ' + g.members.length)))),
+        sub ? h('p', { class: 'small mute' }, 'Адрес и интервал проверки узлов самой подписки можно поменять на странице «Группы».') : null);
+    }
+    function draw() {
+      clear(el);
+      nameIn = null;
+      const m = mode(), sub = isSub(), none = !plainGroups().length;
+      const choices = [...(o.none === false ? [] : [['none', 'Только добавить']]), ['new', sub ? 'Создать группу подписки' : 'Создать группу'], ['into', 'Добавить в группу']];
+      apd(el,
+        h('div', { class: 'row', role: 'radiogroup', 'aria-label': 'Куда добавить', style: 'gap:6px' }, choices.map(([v, t]) => {
+          const off = v === 'into' && none;
+          return h('label', { class: 'chip', title: off ? 'Групп пока нет: сначала создайте группу' : null },
+            h('input', { type: 'radio', name: 'dest' + id, value: v, checked: m === v, disabled: off, onchange: () => {
+              d.mode = v; draw();
+              const again = el.querySelector('input[type=radio][value="' + v + '"]'); if (again) again.focus();
+            } }), h('span', t));
+        })),
+        h('p', { class: 'small mute', style: 'margin:6px 0 8px' }, info(m, sub)),
+        m === 'new' ? newFields() : null,
+        m === 'into' ? intoFields(sub) : null);
+    }
+    draw();
+    return { el, mode, base, redraw: draw, refresh: () => { if (nameIn) nameIn.placeholder = base(); } };
+  }
+  // Подпись в окне отбора узлов: куда они попадут.
+  const destLine = (d, mode, sub, base) => 'Куда: ' + (mode === 'new'
+    ? (sub ? 'новая группа подписки «' : 'новая группа «') + ((d.name || '').trim() || base) + '» — ' + ((MODES[d.type] || {}).name || d.type)
+    : mode === 'into' ? (sub ? 'подписка в группу «' : 'в группу «') + d.into + '»'
+      : sub ? 'подписка и узлы без группы' : 'только в список узлов');
+  // Новая группа из узлов по выбору в форме.
+  function createGroup(d, base, members) {
+    const main = s.final === 'direct' && wantMain(d); // считаем до добавления: «первая» — пока групп нет
+    const g = newGroup(st.uniqueName((d.name || '').trim() || base, takenNames()), d.type, members);
+    if (g.url !== undefined) g.url = (d.url || '').trim() || DEFAULT_PROBE;
+    s.groups.push(g);
+    if (main) s.final = g.name;
+    return g;
+  }
+  function joinGroup(d, names) {
+    const g = s.groups.find((x) => x.name === d.into);
+    if (!g) return null;
+    for (const m of names) if (!g.members.includes(m)) { g.members.push(m); if (g.type === 'selector' && !g.default) g.default = m; }
+    return g;
+  }
+  // Что сделать с только что добавленными узлами; возвращает фразу для уведомления.
+  function placeNodes(names, d, mode, base) {
+    if (!names.length) return '';
+    if (mode === 'new') return ' Создана группа «' + createGroup(d, base, names).name + '».';
+    if (mode === 'into') { const g = joinGroup(d, names); return g ? ' Добавлены в группу «' + g.name + '».' : ''; }
+    return '';
+  }
+
   // Один подходящий узел добавляется сразу, для нескольких открывается окно отбора.
-  async function choose(nodes) {
+  async function choose(nodes, lead) {
     if (nodes.length === 1 && coreSupports(nodes[0], s.core)) return { nodes, filter: null };
-    return nodes.length ? pickNodes(nodes, s.core, TYPE_NAME) : { nodes: [], filter: null };
+    return nodes.length ? pickNodes(nodes, s.core, TYPE_NAME, undefined, undefined, h('p', { class: 'small mute', style: 'margin:0 0 10px' }, lead)) : { nodes: [], filter: null };
   }
   const impRes = h('div');
-  async function applyImport(r) {
+  async function applyImport(r, d, mode) {
     const errors = (r && r.errors) || [];
-    const picked = await choose((r && r.nodes) || []);
+    const base = dest.base();
+    const picked = await choose((r && r.nodes) || [], destLine(d, mode, false, base));
     if (!picked) return false;
     const nodes = picked.nodes;
     const taken = takenNames();
     for (const n of nodes) { n.name = st.uniqueName(n.name || (n.server + ':' + n.port), taken); taken.add(n.name); s.nodes.push(n); }
-    if (nodes.length) { st.touch(); redraw(); }
+    const placed = placeNodes(nodes.map((n) => n.name), d, mode, base);
+    if (nodes.length) { st.touch(); redraw(); dest.redraw(); }
     clear(impRes).append(
-      nodes.length ? note('ok', 'Добавлено узлов: ' + nodes.length + '. Не забудьте сохранить настройки.') : note('warn', 'Ни одного узла не распознано.'),
+      nodes.length ? note('ok', 'Добавлено узлов: ' + nodes.length + '.' + placed + ' Не забудьте сохранить настройки.') : note('warn', 'Ни одного узла не распознано.'),
       errorNote(errors));
     return nodes.length > 0;
   }
@@ -233,15 +400,55 @@ export default async function (root) {
       errorNote(errors));
   }
   // Группа подписки: все узлы одним списком (по пингу выбирается лучший); при обновлении подписки состав синхронизируется.
-  const reserved = () => new Set([...s.nodes.map((n) => n.name), ...s.groups.map((g) => g.name), 'direct', 'block']);
   const subTitle = (sub) => { try { return new URL(sub.url).hostname; } catch { return 'Подписка'; } };
   const subGroup = (sub) => (sub.group ? s.groups.find((g) => g.name === sub.group) : null);
+  const parentsOf = (sub) => (subGroup(sub) ? s.groups.filter((g) => g.members.includes(sub.group)).map((g) => g.name) : []);
   const liveNames = (sub) => (sub.nodes || []).map((r) => r.node_name).filter((nm) => s.nodes.some((n) => n.name === nm && !n.disabled));
-  function makeGroup(sub) {
-    const name = st.uniqueName(subTitle(sub), reserved());
-    s.groups.push({ name, type: 'urltest', members: liveNames(sub), url: 'https://1.1.1.1', interval: 180, idle_timeout: 1800, tolerance: 50 });
-    sub.group = name;
-    return name;
+  function makeGroup(sub, d) {
+    const g = createGroup(d, subTitle(sub), liveNames(sub));
+    sub.group = g.name;
+    return g;
+  }
+  // Группа подписки по выбору в форме: отдельная и, если нужно, вложенная в существующую группу.
+  function groupSubscription(sub, d, mode) {
+    if (mode === 'none') return '';
+    const own = makeGroup(sub, mode === 'new' ? d : { ...newDest(), main: false });
+    if (mode === 'new') return ' Создана группа «' + own.name + '».';
+    const g = joinGroup(d, [own.name]);
+    return ' Создана группа «' + own.name + '»' + (g ? ' и добавлена в «' + g.name + '».' : '.');
+  }
+  // Группа для уже сохранённой подписки.
+  function groupDialog(sub) {
+    const d = newDest();
+    const form = destForm(d, { none: false, sub: () => true, base: () => subTitle(sub) });
+    modal({
+      title: 'Группа для подписки «' + subTitle(sub) + '»', body: form.el,
+      buttons: [{ text: 'Отмена' }, { text: 'Создать', primary: true, onclick: () => {
+        if (!liveNames(sub).length) { toast('В подписке нет включённых узлов', 'warn'); return false; }
+        const text = groupSubscription(sub, d, form.mode());
+        st.touch(); drawSubscriptions();
+        toast(text.trim() + ' Сохраните настройки.', 'ok');
+      } }],
+    });
+  }
+  // Выбранные в таблице узлы — в новую или существующую группу.
+  function groupPicked() {
+    const chosen = s.nodes.filter((n) => picked.has(n.name));
+    const live = chosen.filter((n) => !n.disabled);
+    if (!live.length) { toast('Выбранные узлы выключены: включите их, чтобы добавить в группу', 'warn'); return; }
+    const d = newDest();
+    const form = destForm(d, { none: false });
+    modal({
+      title: 'В группу: узлов ' + live.length,
+      body: h('div', chosen.length !== live.length ? note('warn', 'Выключенные узлы пропущены: ' + (chosen.length - live.length) + '.') : null, form.el),
+      buttons: [{ text: 'Отмена' }, { text: 'Готово', primary: true, onclick: () => {
+        const names = live.map((n) => n.name);
+        const text = placeNodes(names, d, form.mode(), form.base());
+        if (!text) { toast('Выберите группу', 'err'); return false; }
+        picked.clear(); st.touch(); redraw(); dest.redraw();
+        toast('Узлов: ' + names.length + '.' + text + ' Сохраните настройки.', 'ok');
+      } }],
+    });
   }
   function syncGroup(sub, previousNames) {
     const g = subGroup(sub);
@@ -317,10 +524,11 @@ export default async function (root) {
         h('div', { class: 'subtitle' }, h('b', subTitle(sub)),
           h('span', { class: 'badge' }, (sub.nodes || []).length + ' узлов'),
           subGroup(sub) ? h('span', { class: 'badge ok', title: 'Группа с узлами этой подписки; состав обновляется вместе с подпиской' }, 'группа: ' + sub.group) : null,
+          parentsOf(sub).length ? h('span', { class: 'badge', title: 'Группа подписки входит в эти группы' }, 'входит в: ' + parentsOf(sub).join(', ')) : null,
           sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), sub.filter.ports, sub.filter.name].filter(Boolean).join(' · ') }, 'фильтр') : null),
         h('div', { class: 'suburl mono small mute' }, sub.url)),
       h('div', { class: 'subact' },
-        subGroup(sub) ? null : h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Собрать все узлы подписки в одну группу', onclick: () => { makeGroup(sub); st.touch(); drawSubscriptions(); toast('Создана группа «' + sub.group + '». Сохраните настройки.', 'ok'); } }, 'Сделать группой'),
+        subGroup(sub) ? null : h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Собрать все узлы подписки в одну группу', onclick: () => groupDialog(sub) }, 'Сделать группой…'),
         h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Изменить, какие узлы подписки оставлять', onclick: () => editFilter(sub) }, 'Фильтр…'),
         h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить подписку вместе с её узлами', onclick: () => removeSubscription(i) }, 'Удалить'))))));
   }
@@ -330,7 +538,7 @@ export default async function (root) {
     const sub = s.subscriptions[i];
     const names = new Set((sub.nodes || []).map((r) => r.node_name));
     const mine = s.nodes.filter((n) => names.has(n.name));
-    const inGroups = s.groups.filter((g) => g.members.some((m) => names.has(m))).map((g) => g.name);
+    const inGroups = s.groups.filter((g) => g.name !== sub.group && g.members.some((m) => names.has(m) || m === sub.group)).map((g) => g.name);
     modal({
       title: 'Удалить подписку',
       body: h('div', h('p', 'Узлов этой подписки в списке: ' + mine.length + '.'),
@@ -365,7 +573,7 @@ export default async function (root) {
     } catch (e) { toastErr(e); }
     finally { subscriptionsBusy = false; drawSubscriptions(); }
   }
-  async function addSubscription() {
+  async function addSubscription(d, mode) {
     const url = imp.url.trim();
     if (!url) { toast('Укажите URL подписки', 'err'); return; }
     if ((s.subscriptions || []).some((sub) => sub.url === url)) { toast('Эта подписка уже сохранена', 'warn'); return; }
@@ -377,7 +585,7 @@ export default async function (root) {
       const found = (result && result.nodes) || [];
       showSubscriptionResult(result);
       if (!found.length) { toast('В подписке нет распознанных узлов', 'warn'); return; }
-      const picked = await choose(found);
+      const picked = await choose(found, destLine(d, mode, true, subTitle({ url })));
       if (!picked) return;
       const nodes = picked.nodes;
 
@@ -398,11 +606,11 @@ export default async function (root) {
       // запоминаем заголовок, которым получен ответ: при обновлении формат и имена узлов не поменяются
       const created = { url, nodes: refs, user_agent: result.user_agent, filter: picked.filter || undefined };
       s.subscriptions.push(created);
-      const groupName = makeGroup(created);
-      st.touch(); redraw(); drawSubscriptions();
+      const groupText = groupSubscription(created, d, mode);
+      st.touch(); redraw(); drawSubscriptions(); dest.redraw();
       added = true;
       const skipped = ((result && result.errors) || []).length;
-      toast('Подписка добавлена: ' + refs.length + ' узлов, группа «' + groupName + '». Сохраните настройки.' + (skipped ? ' Пропущено записей: ' + skipped + '.' : ''), 'ok');
+      toast('Подписка добавлена: ' + refs.length + ' узлов.' + groupText + ' Сохраните настройки.' + (skipped ? ' Пропущено записей: ' + skipped + '.' : ''), 'ok');
     } catch (e) { toastErr(e); }
     finally { subscriptionsBusy = false; drawSubscriptions(); }
     return added;
@@ -444,12 +652,20 @@ export default async function (root) {
   const hint = h('p', { class: 'small mute', style: 'margin:6px 0' });
   const bAdd = h('button', { class: 'btn primary' }, 'Добавить');
   const agentBox = h('div', { hidden: true });
+  // Куда добавить: выбор виден, пока в поле что-то есть; для подписки подписи и умолчание другие.
+  const impDest = newDest();
+  const dest = destForm(impDest, { sub: () => isSubscription(imp.text.trim()), base: () => (isSubscription(imp.text.trim()) ? subTitle({ url: imp.text.trim() }) : s.groups.length ? 'Группа' : 'Proxy') });
+  const destBox = h('div', { hidden: true, style: 'margin-top:4px' }, h('h3', 'Куда добавить'), dest.el);
+  let lastSub = false;
   const update = () => {
     const text = imp.text.trim();
+    const sub = isSubscription(text);
     hint.textContent = describe(text);
-    bAdd.textContent = isSubscription(text) ? 'Добавить подписку' : 'Добавить узлы';
+    bAdd.textContent = sub ? 'Добавить подписку' : 'Добавить узлы';
     bAdd.disabled = !text || subscriptionsBusy;
-    agentBox.hidden = !isSubscription(text);
+    agentBox.hidden = !sub;
+    destBox.hidden = !text;
+    if (sub !== lastSub) { lastSub = sub; dest.redraw(); } else dest.refresh();
   };
   const ta = area(imp, 'text', { rows: 4, ph: 'https://example.com/sub?token=…\nили vless://… vmess://… trojan://… ss://…' });
   ta.setAttribute('aria-label', 'Подписка, ссылки или конфигурация');
@@ -468,9 +684,12 @@ export default async function (root) {
     if (!text) return;
     clear(impRes);
     bAdd.disabled = true;
+    const d = { ...impDest }, mode = dest.mode(); // выбор на момент нажатия: поле можно править, пока идёт загрузка
     try {
-      if (isSubscription(text)) { imp.url = text; if (await addSubscription()) setText(''); }
-      else if (await applyImport(await post('api/import', { text }))) setText('');
+      let ok = false;
+      if (isSubscription(text)) { imp.url = text; ok = await addSubscription(d, mode); }
+      else ok = await applyImport(await post('api/import', { text }), d, mode);
+      if (ok) { setText(''); impDest.name = ''; impDest.mode = ''; dest.redraw(); } // название и выбор «куда» не переходят на следующее добавление
     } catch (e) { toastErr(e); }
     update();
   };
@@ -480,20 +699,28 @@ export default async function (root) {
   update();
 
   apd(root, pageHead('Узлы и VPN', 'Прокси-серверы и WireGuard, через которые пойдёт трафик'),
-    h('div', { class: 'card' }, h('h2', 'Добавить'), ta, hint, agentBox,
+    h('div', { class: 'card' }, h('h2', 'Добавить'), ta, hint, agentBox, destBox,
       h('div', { class: 'row' }, bAdd, h('button', { type: 'button', class: 'btn', onclick: () => fileIn.click() }, 'Из файла…'),
         h('button', { type: 'button', class: 'btn', onclick: () => editNode(-1) }, 'Вручную…'), fileIn),
       impRes),
     h('div', { class: 'card', style: 'margin-top:14px' },
       h('div', { class: 'row', style: 'margin-bottom:10px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Подписки'), bRefreshSubscriptions),
       subscriptionsBox, subscriptionsResult),
-    h('div', { class: 'row', style: 'margin:18px 0 8px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Узлы'), count),
+    h('div', { class: 'row', style: 'margin:18px 0 8px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Узлы'), count, sortBtn),
     searchBox,
     tableBox);
 
   redraw();
   loadPings();
   pingT = setInterval(loadPings, 15000);
+  // Ядро запустили или остановили — обновляем пинги сразу, а не через 15 секунд.
+  let lastCore = S.status && S.status.state;
+  const unsub = st.subscribe(() => {
+    const now = S.status && S.status.state;
+    if (now === lastCore) return;
+    lastCore = now;
+    if (now === 'running') loadPings(); else { known = null; paintPings(); }
+  });
 
   // ---- редактор узла ----
   async function editNode(idx, type) {
@@ -527,7 +754,7 @@ export default async function (root) {
   }
 
   // При уходе со страницы останавливаем опрос задержек.
-  return () => { pingsAlive = false; clearInterval(pingT); };
+  return () => { pingsAlive = false; clearInterval(pingT); unsub(); };
 }
 
 function defaults(d) {
