@@ -3,10 +3,13 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"corepanel/internal/sysauth"
 )
 
 func testGuard() (*guard, *time.Time) {
@@ -217,5 +220,45 @@ func TestPasswordGuessingIsThrottled(t *testing.T) {
 	r, _ := do(t, c, "POST", ts.URL+"/api/auth", `{"enabled":true,"password":"test"}`)
 	if r.StatusCode != 429 || r.Header.Get("Retry-After") == "" {
 		t.Fatalf("429 с Retry-After: %d %q", r.StatusCode, r.Header.Get("Retry-After"))
+	}
+}
+
+// Если у root в системе нет пароля, вход по пустому полю не работает ни при каких условиях,
+// а ответ прямо объясняет причину и не тратит попытки ограничителя.
+func TestEmptyPasswordNeverLogsIn(t *testing.T) {
+	f := t.TempDir() + "/shadow"
+	old := sysauth.ShadowFiles
+	sysauth.ShadowFiles = []string{f}
+	t.Cleanup(func() { sysauth.ShadowFiles = old })
+	if err := os.WriteFile(f, []byte("root::19000:0:99999:7:::\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ts, _ := newTest(t)
+	jar, _ := cookiejarNew()
+	c := &http.Client{Jar: jar}
+	for i := 0; i < 2*guardFree; i++ { // много раз подряд: лимит не должен сработать, ведь это не угадывание
+		for _, body := range []string{`{"username":"root","password":""}`, `{"password":""}`, `{"username":"root"}`, `{"username":"root","password":"x"}`} {
+			r, msg := do(t, c, "POST", ts.URL+"/api/login", body)
+			if r.StatusCode != 400 || !strings.Contains(msg, "не задан пароль") || !strings.Contains(msg, "passwd") {
+				t.Fatalf("вход без пароля в системе (%s): %d %s", body, r.StatusCode, msg)
+			}
+			if len(r.Cookies()) != 0 {
+				t.Fatal("сессия выдана без пароля")
+			}
+		}
+	}
+	// Включить вход по паролю root при пустом пароле тоже нельзя, панель остаётся как была.
+	if r, msg := do(t, c, "POST", ts.URL+"/api/auth", `{"enabled":true,"password":""}`); r.StatusCode != 400 || !strings.Contains(msg, "не задан пароль") {
+		t.Fatalf("включение входа без пароля root: %d %s", r.StatusCode, msg)
+	}
+	if _, msg := do(t, c, "GET", ts.URL+"/api/session", ""); !strings.Contains(msg, `"auth_enabled":false`) {
+		t.Fatalf("вход не должен включиться: %s", msg)
+	}
+	// Пароль задан, поле пустое: это просто неверный пароль, и такие попытки считаются.
+	if err := os.WriteFile(f, []byte("root:$1$abcdefgh$irWbblnpmw.5z7wgBnprh0:19000:0:99999:7:::\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := do(t, c, "POST", ts.URL+"/api/login", `{"username":"root","password":""}`); r.StatusCode != 401 || len(r.Cookies()) != 0 {
+		t.Fatalf("пустое поле при заданном пароле: %d", r.StatusCode)
 	}
 }

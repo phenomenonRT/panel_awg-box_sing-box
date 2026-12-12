@@ -1782,5 +1782,6 @@
 "контрольная сумма не совпала: файл подменён или повреждён": "checksum mismatch: the file was tampered with or corrupted",
 "контрольная сумма не совпала: файл подменён или повреждён (ожидалась": "checksum mismatch: the file was tampered with or corrupted (expected",
 "…, получена": "…, got",
-"пока вход по паролю выключен, панель открывается только по IP-адресу роутера или его локальному имени; откройте её по адресу вида http://192.168.1.1 или включите вход по паролю root в разделе «Система»": "while password login is off, the panel opens only by the router's IP address or its local name; open it at an address like http://192.168.1.1 or enable root password login in the “System” section"
+"пока вход по паролю выключен, панель открывается только по IP-адресу роутера или его локальному имени; откройте её по адресу вида http://192.168.1.1 или включите вход по паролю root в разделе «Система»": "while password login is off, the panel opens only by the router's IP address or its local name; open it at an address like http://192.168.1.1 or enable root password login in the “System” section",
+"у пользователя root не задан пароль, поэтому вход по пустому полю невозможен: задайте пароль по SSH командой passwd": "the root user has no password set, so login with an empty field is not possible: set a password over SSH with the passwd command"
 }

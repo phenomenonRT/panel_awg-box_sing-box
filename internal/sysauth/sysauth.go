@@ -12,12 +12,13 @@ import (
 // ShadowFiles — где искать пароль root: OpenWrt, затем Entware (Keenetic).
 var ShadowFiles = []string{"/etc/shadow", "/opt/etc/shadow"}
 
-// Verify проверяет пароль root. Ошибка означает, что проверить нельзя
+// ErrNoPassword: у пользователя в системе нет пароля (пустое поле или заблокированная запись).
+// Пустое поле ввода при этом НЕ считается верным паролем: вход по пустому паролю не принимается никогда.
+var ErrNoPassword = errors.New("у пользователя root не задан пароль, поэтому вход по пустому полю невозможен: задайте пароль по SSH командой passwd")
+
+// Verify проверяет пароль root. Пустой пароль не подходит никогда. Ошибка означает, что проверить нельзя
 // (нет файла, пароль не задан или заблокирован, формат не поддерживается).
 func Verify(user, pw string) (bool, error) {
-	if pw == "" {
-		return false, nil
-	}
 	var firstErr error
 	for _, f := range ShadowFiles {
 		h, err := rootHash(f, user)
@@ -26,6 +27,9 @@ func Verify(user, pw string) (bool, error) {
 				firstErr = err
 			}
 			continue
+		}
+		if pw == "" { // пароль в системе есть, а поле пустое: просто неверный пароль
+			return false, nil
 		}
 		okp, err := Check(pw, h)
 		if err != nil {
@@ -58,7 +62,7 @@ func rootHash(path, user string) (string, error) {
 		if len(parts) > 1 && parts[0] == user {
 			h := parts[1]
 			if h == "" || h == "!" || h == "*" || h == "!!" || strings.HasPrefix(h, "!") && !strings.HasPrefix(h, "!$") {
-				return "", errors.New("у пользователя root не задан пароль: выполните по SSH команду passwd")
+				return "", ErrNoPassword
 			}
 			return strings.TrimPrefix(h, "!"), nil
 		}
