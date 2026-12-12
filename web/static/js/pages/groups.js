@@ -2,46 +2,9 @@ import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, dur, sel,
 import { get } from '../api.js';
 import { delayClass } from '../awgstatus.js';
 import * as st from '../state.js';
+import { MODES, byPanel, modeOpts, probePick, newGroup } from '../groupkit.js';
 
 const S = st.S;
-const MODES = {
-  fallback: { name: 'Первый рабочий', hint: 'Порядок участников — приоритет: группа старается использовать первый узел, проверяет его доступность и при сбое выбирает следующий рабочий. Перемещайте резервные узлы кнопками ↑ и ↓.' },
-  failover: { name: 'Быстрый до сбоя', hint: 'После запуска выбирается узел с наименьшей задержкой и используется, пока отвечает на проверку. Если он перестал работать, панель переключает на самый быстрый из рабочих. Сразу обратно на прежний узел не возвращается, но при следующем сбое может выбрать его снова, если тот поднялся и стал самым быстрым. «direct» берётся, только когда не отвечает ни один узел.' },
-  failover_reserve: { name: 'Быстрый без возврата', hint: 'Как «Быстрый до сбоя», но упавший узел уходит в резерв: даже поднявшись, он выбирается, только когда не отвечает ни один из остальных. Резерв очищается при перезапуске ядра. «direct» берётся, только когда не отвечает ни один узел.' },
-  urltest: { name: 'Самый быстрый', hint: 'Ядро периодически проверяет все узлы по выбранному URL и направляет новые подключения через узел с наименьшей задержкой. Допуск помогает не переключаться из-за небольшой разницы, а пауза в простое сокращает проверки.' },
-  urltest_stable: { name: 'Стабильный выбор', hint: 'Автоматически выбирает быстрый узел, но переключается только при заметной разнице задержки (допуск по умолчанию 500 мс). Это уменьшает частые переключения при близких результатах.' },
-  selector: { name: 'Ручной выбор', hint: 'Вы сами переключаете выход на странице «Обзор» или через Clash API. Можно задать участника, который будет выбран после запуска ядра.' },
-  loadbalance: { name: 'Распределение (старый тип)', hint: 'Сохранённый тип из старых настроек. Ядро sing-box не умеет распределять соединения между участниками: такая группа запускается как urltest. Для настоящего выбора используйте «Самый быстрый» или «Первый рабочий».' },
-};
-// Чем проверять узел. Ядро делает HTTP(S)-запрос через узел (ICMP-пинг ядро не умеет).
-// Адреса-IP работают, даже если DNS не отвечает.
-// Важно: адрес должен отвечать по HTTPS (порт 443). DNS-серверы (8.8.8.8, 8.8.4.4) не подходят —
-// они работают на порту 53 и не отвечают на HTTP-запросы, что вызывает таймаут.
-const PROBES = [
-  ['https://1.1.1.1', 'по IP: Cloudflare 1.1.1.1 — по умолчанию, не зависит от DNS'],
-  ['https://www.gstatic.com/generate_204', 'Google (gstatic)'],
-  ['https://cp.cloudflare.com/generate_204', 'Cloudflare'],
-  ['https://www.google.com/generate_204', 'Google'],
-  ['http://connectivitycheck.gstatic.com/generate_204', 'Google, без HTTPS'],
-  ['http://www.msftconnecttest.com/connecttest.txt', 'Microsoft, без HTTPS'],
-  ['https://9.9.9.9', 'по IP: Quad9 9.9.9.9 (без DNS)'],
-];
-const CUSTOM = '__custom';
-function probePick(g, redraw) {
-  const known = PROBES.some((p) => p[0] === (g.url || 'https://1.1.1.1'));
-  let custom = !known;
-  const input = h('input', { type: 'text', value: g.url || '', placeholder: 'https://example.com/generate_204', spellcheck: 'false', autocomplete: 'off',
-    oninput: (e) => { g.url = e.target.value.trim(); st.touch(); } });
-  const select = h('select', { 'aria-label': 'Адрес проверки', onchange: (e) => {
-    if (e.target.value === CUSTOM) { custom = true; input.parentElement.hidden = false; input.focus(); return; }
-    custom = false; g.url = e.target.value; st.touch(); redraw();
-  } }, PROBES.map(([v, t]) => h('option', { value: v, selected: !custom && v === (g.url || 'https://1.1.1.1') }, t)),
-    h('option', { value: CUSTOM, selected: custom }, 'Свой адрес…'));
-  const box = h('div', { hidden: !custom, style: 'margin-top:6px' }, input);
-  return h('div', select, box);
-}
-const byPanel = (type) => type === 'failover' || type === 'failover_reserve'; // выбирает панель, а не ядро
-const modeOpts = (cur) => Object.keys(MODES).filter((k) => k !== 'loadbalance' || k === cur).map((k) => [k, MODES[k].name]);
 
 export default async function (root) {
   const s = S.settings;
@@ -50,9 +13,6 @@ export default async function (root) {
   const more = h('div', { class: 'row', style: 'margin:12px 0' });
   const enabledNodes = () => s.nodes.filter((n) => !n.disabled).map((n) => n.name);
   const taken = (except) => new Set([...s.nodes.map((n) => n.name), ...s.groups.map((g) => g.name), 'direct', 'block'].filter((x) => x !== except));
-  const newGroup = (name, type, members) => ({ name, type, members,
-    ...(type === 'selector' ? { default: members[0] || '' } : { url: 'https://1.1.1.1', interval: byPanel(type) ? 30 : type === 'fallback' ? 60 : 180, idle_timeout: 1800 }),
-    ...(type === 'urltest' ? { tolerance: 50 } : type === 'urltest_stable' ? { tolerance: 500 } : {}) });
 
   // Одна группа из всех узлов — и она становится основной (Final).
   function create(type) {

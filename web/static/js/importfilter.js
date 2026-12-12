@@ -28,8 +28,8 @@ export function matches(n, f) {
 
 export const applyFilter = (nodes, f, core) => nodes.filter((n) => coreSupports(n, core) && matches(n, f));
 
-// Окно отбора. Возвращает { nodes, filter } (filter = null, если ничего не ограничено) или null при отмене.
-export function pickNodes(nodes, core, typeNames, initial, title) {
+// Окно отбора; lead — необязательная строка над списком (например, куда попадут узлы). Возвращает { nodes, filter } (filter = null, если ничего не ограничено) или null при отмене.
+export function pickNodes(nodes, core, typeNames, initial, title, lead) {
   const usable = nodes.filter((n) => coreSupports(n, core));
   const count = (key) => usable.reduce((m, n) => { const k = key(n); if (k) m.set(k, (m.get(k) || 0) + 1); return m; }, new Map());
   const types = count((n) => n.type), nets = count(netOf);
@@ -62,6 +62,7 @@ export function pickNodes(nodes, core, typeNames, initial, title) {
   const input = (key, ph) => h('input', { type: 'text', value: f[key], placeholder: ph, autocomplete: 'off', spellcheck: 'false', oninput: (e) => { f[key] = e.target.value; paint(); } });
   const skipped = nodes.length - usable.length;
   const body = h('div',
+    lead || null,
     skipped ? note('warn', 'Выбранное ядро не умеет часть узлов (' + skipped + '): AmneziaWG, mieru, Snell и xhttp работают только на amnezia-box.') : null,
     boxes('Протокол', types, offTypes, (k) => typeNames[k] || k),
     boxes('Транспорт', nets, offNets, (k) => k),
