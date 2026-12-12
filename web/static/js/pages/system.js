@@ -24,11 +24,14 @@ export default async function (root) {
     };
     return on
       ? h('div', { class: 'card' }, h('h2', 'Вход в панель'), msg,
-        note('ok', 'Вход включён: нужен пароль root (как для SSH).'),
+        S.session && S.session.no_password
+          ? note('warn', 'Вход включён, но у root в системе нет пароля: войти можно пустым полем, только из локальной сети. Задайте пароль по SSH командой passwd, и панель начнёт его спрашивать.')
+          : note('ok', 'Вход включён: нужен пароль root (как для SSH).'),
         h('button', { class: 'btn', onclick: async () => { if (await confirmBox('Выключить вход? Панель станет доступна без пароля устройствам локальной сети.', 'Выключить')) toggle(false); } }, 'Выключить вход'))
       : h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); toggle(true); } }, h('h2', 'Вход в панель'), msg,
         note('', 'Сейчас панель открывается без пароля, но только из локальной сети. Чтобы включить вход, подтвердите пароль root — тот же, что у вас для SSH.'),
-        field('Пароль root', pw(a, 'password'), 'Если пароль root не задан, выполните по SSH команду passwd. Забыли пароль — по SSH: corepanel auth off.'),
+        S.session && S.session.no_password ? note('warn', 'У root в системе нет пароля: оставьте поле пустым. Вход будет выглядеть как обычный, но пустым полем, и только из локальной сети. Надёжнее задать пароль по SSH командой passwd.') : null,
+        field('Пароль root', pw(a, 'password'), 'Если пароль root не задан, оставьте поле пустым (надёжнее задать его по SSH командой passwd). Забыли пароль — по SSH: corepanel auth off.'),
         h('button', { class: 'btn primary', type: 'submit' }, 'Включить вход'));
   };
   // ---- обновление панели ----

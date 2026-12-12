@@ -44,31 +44,47 @@ func TestVerifyFile(t *testing.T) {
 	}
 }
 
-// Пустое поле никогда не считается паролем: ни когда пароль root задан, ни когда его нет совсем.
-func TestVerifyEmptyPassword(t *testing.T) {
-	f := filepath.Join(t.TempDir(), "shadow")
+// Пустое поле не пароль: Verify его не принимает никогда. «Пароля нет» отдельно определяет Blank,
+// и только для пустого хеша: закрытые записи (`*`, `!`) под это не подпадают.
+func TestVerifyAndBlank(t *testing.T) {
+	dir := t.TempDir()
+	f, f2 := filepath.Join(dir, "shadow"), filepath.Join(dir, "shadow2")
 	old := ShadowFiles
-	ShadowFiles = []string{f}
+	ShadowFiles = []string{f, f2}
 	defer func() { ShadowFiles = old }()
-	for name, line := range map[string]string{
-		"без пароля":    "root::19000:0:99999:7:::\n",
-		"заблокирован":  "root:!:19000:0:99999:7:::\n",
-		"запрещён вход": "root:*:19000:0:99999:7:::\n",
+	const hash = "root:$1$abcdefgh$irWbblnpmw.5z7wgBnprh0:19000:0:99999:7:::\n"
+	for _, c := range []struct {
+		name, a, b string
+		blank      bool
+		err        error // что вернёт Verify("root", "")
+	}{
+		{"пароля нет", "root::19000:0:99999:7:::\n", "", true, ErrNoPassword},
+		{"пароль задан", hash, "", false, nil},
+		{"закрыт звёздочкой", "root:*:19000:0:99999:7:::\n", "", false, ErrLocked},
+		{"закрыт восклицательным", "root:!:19000:0:99999:7:::\n", "", false, ErrLocked},
+		{"закрыт, пустой во втором файле", "root:*:19000:0:99999:7:::\n", "root::19000:0:99999:7:::\n", false, ErrLocked},
+		{"пусто в первом, пароль во втором", "root::19000:0:99999:7:::\n", hash, false, nil},
+		{"записи root нет", "daemon:*:0:0:::::\n", "", false, nil},
 	} {
-		os.WriteFile(f, []byte(line), 0o600)
-		for _, pw := range []string{"", "x"} {
-			ok, err := Verify("root", pw)
-			if ok || !errors.Is(err, ErrNoPassword) {
-				t.Errorf("%s, пароль %q: ok=%v err=%v, ожидалось (false, ErrNoPassword)", name, pw, ok, err)
-			}
+		os.WriteFile(f, []byte(c.a), 0o600)
+		os.WriteFile(f2, []byte(c.b), 0o600)
+		if got := Blank("root"); got != c.blank {
+			t.Errorf("%s: Blank = %v, ожидалось %v", c.name, got, c.blank)
+		}
+		ok, err := Verify("root", "")
+		if ok {
+			t.Errorf("%s: Verify принял пустой пароль", c.name)
+		}
+		if c.err != nil && !errors.Is(err, c.err) {
+			t.Errorf("%s: Verify(\"\") err = %v, ожидалось %v", c.name, err, c.err)
+		}
+		if c.err == nil && c.name != "записи root нет" && err != nil {
+			t.Errorf("%s: неожиданная ошибка %v", c.name, err)
 		}
 	}
-	os.WriteFile(f, []byte("root:$1$abcdefgh$irWbblnpmw.5z7wgBnprh0:19000:0:99999:7:::\n"), 0o600)
-	if ok, err := Verify("root", ""); ok || err != nil {
-		t.Fatalf("пароль задан, поле пустое: ожидалось (false, nil), получили (%v, %v)", ok, err)
-	}
-	os.WriteFile(f, nil, 0o600) // записи root нет вовсе
-	if ok, err := Verify("root", ""); ok || err == nil {
-		t.Fatalf("без записи root вход невозможен: (%v, %v)", ok, err)
+	os.Remove(f)
+	os.Remove(f2)
+	if Blank("root") {
+		t.Fatal("без файлов shadow «пароля нет» быть не может")
 	}
 }

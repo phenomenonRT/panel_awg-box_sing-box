@@ -12,12 +12,15 @@ import (
 // ShadowFiles — где искать пароль root: OpenWrt, затем Entware (Keenetic).
 var ShadowFiles = []string{"/etc/shadow", "/opt/etc/shadow"}
 
-// ErrNoPassword: у пользователя в системе нет пароля (пустое поле или заблокированная запись).
-// Пустое поле ввода при этом НЕ считается верным паролем: вход по пустому паролю не принимается никогда.
-var ErrNoPassword = errors.New("у пользователя root не задан пароль, поэтому вход по пустому полю невозможен: задайте пароль по SSH командой passwd")
+// ErrNoPassword: у пользователя в shadow пустое поле пароля (на роутере это «вход без пароля»).
+var ErrNoPassword = errors.New("у пользователя root не задан пароль")
 
-// Verify проверяет пароль root. Пустой пароль не подходит никогда. Ошибка означает, что проверить нельзя
-// (нет файла, пароль не задан или заблокирован, формат не поддерживается).
+// ErrLocked: вход по паролю для записи закрыт (`*`, `!`). Пустое поле тут не подходит никогда.
+var ErrLocked = errors.New("запись root в shadow закрыта для входа по паролю (в поле пароля `*` или `!`): задайте пароль по SSH командой passwd")
+
+// Verify проверяет пароль root. Пустое поле — не пароль: оно подходит только там, где пароля нет вовсе,
+// и это решает Blank, а не Verify. Ошибка означает, что проверить нельзя
+// (нет файла, пароль не задан или закрыт, формат не поддерживается).
 func Verify(user, pw string) (bool, error) {
 	var firstErr error
 	for _, f := range ShadowFiles {
@@ -50,6 +53,23 @@ func Verify(user, pw string) (bool, error) {
 	return false, firstErr
 }
 
+// Blank: в системе у пользователя нет пароля — в shadow есть запись с пустым полем хеша, и ни один из файлов
+// не содержит настоящего пароля. Так же ведёт себя вход на сам роутер: пустой пароль подходит.
+// Закрытая запись (`*`, `!`) и отсутствие записи — не «пустой пароль».
+func Blank(user string) bool {
+	blank := false
+	for _, f := range ShadowFiles {
+		_, err := rootHash(f, user)
+		switch {
+		case err == nil, errors.Is(err, ErrLocked): // есть пароль или вход закрыт: пустое поле не подходит
+			return false
+		case errors.Is(err, ErrNoPassword):
+			blank = true
+		}
+	}
+	return blank
+}
+
 func rootHash(path, user string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -61,8 +81,11 @@ func rootHash(path, user string) (string, error) {
 		parts := strings.Split(sc.Text(), ":")
 		if len(parts) > 1 && parts[0] == user {
 			h := parts[1]
-			if h == "" || h == "!" || h == "*" || h == "!!" || strings.HasPrefix(h, "!") && !strings.HasPrefix(h, "!$") {
+			if h == "" {
 				return "", ErrNoPassword
+			}
+			if h == "!" || h == "*" || h == "!!" || strings.HasPrefix(h, "!") && !strings.HasPrefix(h, "!$") {
+				return "", ErrLocked
 			}
 			return strings.TrimPrefix(h, "!"), nil
 		}

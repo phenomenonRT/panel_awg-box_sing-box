@@ -38,7 +38,7 @@ setAuthHandler(async () => {
     const s = await get('api/session', { noAuth: true });
     if (s.authenticated) return;
     toast('Сессия истекла, войдите заново', 'err');
-    S.session = { authenticated: false };
+    S.session = Object.assign({}, s, { authenticated: false });
     showLogin();
   } catch (e) { /* панель недоступна — не считаем это выходом */ }
   finally { recheck = false; }

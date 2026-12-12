@@ -330,7 +330,9 @@ func (s *Server) authed(r *http.Request) bool {
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	p := s.St.PanelInfo()
-	ok(w, map[string]any{"authenticated": s.authed(r), "auth_enabled": p.AuthEnabled, "user": "root"})
+	// «Пароля нет» сообщаем только тем, кому всё равно можно войти без него (локальная сеть, свой адрес).
+	blank := isLocalAddr(clientIP(r)) && hostAllowed(r.Host) && sysauth.Blank("root")
+	ok(w, map[string]any{"authenticated": s.authed(r), "auth_enabled": p.AuthEnabled, "user": "root", "no_password": blank})
 }
 
 func clientIP(r *http.Request) string {
@@ -350,17 +352,19 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !s.allowTry(w, ip) {
 		return
 	}
-	good, verr := false, error(nil)
+	good, blank := false, false
 	if in.Username == "" || in.Username == "root" {
-		good, verr = sysauth.Verify("root", in.Password)
-	}
-	if verr != nil && !good {
-		s.guard.refund(ip)
-		fail(w, 400, "Не удаётся проверить пароль root: "+verr.Error())
-		return
+		var handled bool
+		if good, blank, handled = s.checkRoot(w, r, ip, in.Password, "Не удаётся проверить пароль root: ", 400); handled {
+			return
+		}
 	}
 	if !good {
 		time.Sleep(500 * time.Millisecond)
+		if blank {
+			fail(w, 401, "у root в системе нет пароля: оставьте поле пароля пустым")
+			return
+		}
 		fail(w, 401, "неверный пароль root")
 		return
 	}
@@ -369,6 +373,28 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds())})
 	p := s.St.PanelInfo()
 	ok(w, map[string]any{"authenticated": true, "auth_enabled": p.AuthEnabled, "user": "root"})
+}
+
+// checkRoot проверяет введённый пароль root. Если у root в системе пароля нет (как у только что поставленного
+// OpenWrt), подходит пустое поле, как и при входе на сам роутер, но только из локальной сети и только когда
+// панель открыта по IP или локальному имени: иначе страница в чужом домене с подменённым DNS входила бы за пользователя.
+// handled=true — ответ уже отправлен (ошибка проверки или отказ).
+func (s *Server) checkRoot(w http.ResponseWriter, r *http.Request, ip, pw, errPrefix string, errCode int) (good, blank, handled bool) {
+	if sysauth.Blank("root") {
+		if !isLocalAddr(ip) || !hostAllowed(r.Host) {
+			s.guard.refund(ip)
+			fail(w, 403, "у root в системе нет пароля, поэтому вход без пароля разрешён только из локальной сети и только по IP-адресу роутера; задайте пароль по SSH командой passwd")
+			return false, true, true
+		}
+		return pw == "", true, false
+	}
+	good, err := sysauth.Verify("root", pw)
+	if err != nil && !good {
+		s.guard.refund(ip)
+		fail(w, errCode, errPrefix+err.Error())
+		return false, false, true
+	}
+	return good, false, false
 }
 
 // allowTry занимает попытку проверки пароля root; при превышении лимита отвечает 429.
@@ -401,14 +427,16 @@ func (s *Server) setAuth(w http.ResponseWriter, r *http.Request) {
 		if !s.allowTry(w, ip) {
 			return
 		}
-		okp, err := sysauth.Verify("root", in.Password)
-		if err != nil && !okp {
-			s.guard.refund(ip)
-			fail(w, 400, "Вход не включён: "+err.Error())
+		okp, blank, handled := s.checkRoot(w, r, ip, in.Password, "Вход не включён: ", 400)
+		if handled {
 			return
 		}
 		if !okp {
 			time.Sleep(500 * time.Millisecond)
+			if blank {
+				fail(w, 400, "у root в системе нет пароля: оставьте поле пароля пустым")
+				return
+			}
 			fail(w, 400, "неверный пароль root")
 			return
 		}

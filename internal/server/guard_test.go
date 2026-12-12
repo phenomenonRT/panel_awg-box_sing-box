@@ -3,12 +3,17 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"corepanel/internal/installer"
+	"corepanel/internal/platform"
+	"corepanel/internal/store"
+	"corepanel/internal/supervisor"
 	"corepanel/internal/sysauth"
 )
 
@@ -223,42 +228,128 @@ func TestPasswordGuessingIsThrottled(t *testing.T) {
 	}
 }
 
-// Если у root в системе нет пароля, вход по пустому полю не работает ни при каких условиях,
-// а ответ прямо объясняет причину и не тратит попытки ограничителя.
-func TestEmptyPasswordNeverLogsIn(t *testing.T) {
+func setShadow(t *testing.T, line string) {
+	t.Helper()
 	f := t.TempDir() + "/shadow"
 	old := sysauth.ShadowFiles
 	sysauth.ShadowFiles = []string{f}
 	t.Cleanup(func() { sysauth.ShadowFiles = old })
-	if err := os.WriteFile(f, []byte("root::19000:0:99999:7:::\n"), 0o600); err != nil {
+	if err := os.WriteFile(f, []byte(line), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+const (
+	shadowBlank  = "root::19000:0:99999:7:::\n"
+	shadowLocked = "root:*:19000:0:99999:7:::\n"
+	shadowSet    = "root:$1$abcdefgh$irWbblnpmw.5z7wgBnprh0:19000:0:99999:7:::\n"
+)
+
+// post шлёт запрос напрямую обработчику, чтобы задать адрес клиента и Host.
+func post(t *testing.T, h http.Handler, remote, host, path, body string) (int, string, []*http.Cookie) {
+	t.Helper()
+	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	req.RemoteAddr, req.Host = remote, host
+	req.Header.Set("X-Requested-With", "corepanel")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w.Code, w.Body.String(), w.Result().Cookies()
+}
+
+func newTestHandler(t *testing.T) http.Handler {
+	t.Helper()
+	dir := t.TempDir()
+	info := platform.Info{OS: "linux", DataDir: dir, BinDir: dir + "/bin"}
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Panel(":0")
+	inst := installer.New(info)
+	return New("test", info, st, supervisor.New(info, inst, st.Get), inst).Handler()
+}
+
+// У root в системе нет пароля: как и на самом роутере, подходит пустое поле, но только из локальной сети
+// и только по IP-адресу или локальному имени. Любой непустой ввод и чужой адрес отклоняются.
+func TestBlankRootPasswordLogin(t *testing.T) {
+	setShadow(t, shadowBlank)
+	h := newTestHandler(t)
+	const lan, wan = "192.168.1.20:5555", "8.8.8.8:5555"
+
+	if code, body, _ := post(t, h, lan, "192.168.1.1:8088", "/api/auth", `{"enabled":true,"password":"x"}`); code != 400 || !strings.Contains(body, "оставьте поле пароля пустым") {
+		t.Fatalf("непустой пароль при пустом в системе: %d %s", code, body)
+	}
+	if code, body, _ := post(t, h, wan, "192.168.1.1", "/api/auth", `{"enabled":true,"password":""}`); code != 403 {
+		t.Fatalf("включение входа с чужого адреса: %d %s", code, body)
+	}
+	if code, body, _ := post(t, h, lan, "rebind.attacker.example", "/api/auth", `{"enabled":true,"password":""}`); code != 403 {
+		t.Fatalf("включение входа по чужому домену: %d %s", code, body)
+	}
+	if code, body, _ := post(t, h, lan, "192.168.1.1:8088", "/api/auth", `{"enabled":true,"password":""}`); code != 200 {
+		t.Fatalf("включение входа с пустым полем должно работать: %d %s", code, body)
+	}
+
+	// Дальше вход включён и проверяется пустым полем.
+	if code, body, ck := post(t, h, lan, "192.168.1.1", "/api/login", `{"username":"root","password":"x"}`); code != 401 || len(ck) != 0 || !strings.Contains(body, "оставьте поле пароля пустым") {
+		t.Fatalf("непустой пароль: %d %s", code, body)
+	}
+	for name, c := range map[string][2]string{"чужой адрес": {wan, "192.168.1.1"}, "чужой домен": {lan, "rebind.attacker.example"}} {
+		if code, _, ck := post(t, h, c[0], c[1], "/api/login", `{"username":"root","password":""}`); code != 403 || len(ck) != 0 {
+			t.Fatalf("%s: код %d, cookie %d", name, code, len(ck))
+		}
+	}
+	if code, _, ck := post(t, h, lan, "192.168.1.1", "/api/login", `{"username":"root","password":""}`); code != 200 || len(ck) != 1 {
+		t.Fatalf("вход с пустым полем из локальной сети: %d, cookie %d", code, len(ck))
+	}
+	if code, _, ck := post(t, h, lan, "router", "/api/login", `{"password":""}`); code != 200 || len(ck) != 1 {
+		t.Fatalf("вход по локальному имени без имени пользователя: %d, cookie %d", code, len(ck))
+	}
+
+	// Страница входа узнаёт о пустом пароле только из локальной сети.
+	get := func(remote, host string) string {
+		req := httptest.NewRequest("GET", "/api/session", nil)
+		req.RemoteAddr, req.Host = remote, host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Body.String()
+	}
+	if b := get(lan, "192.168.1.1"); !strings.Contains(b, `"no_password":true`) {
+		t.Fatalf("session из локальной сети: %s", b)
+	}
+	if b := get(wan, "192.168.1.1"); !strings.Contains(b, `"no_password":false`) {
+		t.Fatalf("session снаружи не должна выдавать, что пароля нет: %s", b)
+	}
+}
+
+// Закрытая запись (`*`, `!`) — это не «пароля нет»: вход по пустому полю невозможен ни при каких условиях.
+func TestLockedRootNeverLogsIn(t *testing.T) {
+	setShadow(t, shadowLocked)
 	ts, _ := newTest(t)
-	jar, _ := cookiejarNew()
-	c := &http.Client{Jar: jar}
-	for i := 0; i < 2*guardFree; i++ { // много раз подряд: лимит не должен сработать, ведь это не угадывание
-		for _, body := range []string{`{"username":"root","password":""}`, `{"password":""}`, `{"username":"root"}`, `{"username":"root","password":"x"}`} {
+	c := &http.Client{}
+	for i := 0; i < 2*guardFree; i++ { // это не угадывание, ограничитель срабатывать не должен
+		for _, body := range []string{`{"username":"root","password":""}`, `{"password":""}`, `{"username":"root","password":"x"}`} {
 			r, msg := do(t, c, "POST", ts.URL+"/api/login", body)
-			if r.StatusCode != 400 || !strings.Contains(msg, "не задан пароль") || !strings.Contains(msg, "passwd") {
-				t.Fatalf("вход без пароля в системе (%s): %d %s", body, r.StatusCode, msg)
-			}
-			if len(r.Cookies()) != 0 {
-				t.Fatal("сессия выдана без пароля")
+			if r.StatusCode != 400 || !strings.Contains(msg, "passwd") || len(r.Cookies()) != 0 {
+				t.Fatalf("закрытая запись (%s): %d %s", body, r.StatusCode, msg)
 			}
 		}
 	}
-	// Включить вход по паролю root при пустом пароле тоже нельзя, панель остаётся как была.
-	if r, msg := do(t, c, "POST", ts.URL+"/api/auth", `{"enabled":true,"password":""}`); r.StatusCode != 400 || !strings.Contains(msg, "не задан пароль") {
-		t.Fatalf("включение входа без пароля root: %d %s", r.StatusCode, msg)
+	if r, msg := do(t, c, "POST", ts.URL+"/api/auth", `{"enabled":true,"password":""}`); r.StatusCode != 400 || !strings.Contains(msg, "passwd") {
+		t.Fatalf("включение входа при закрытой записи: %d %s", r.StatusCode, msg)
 	}
 	if _, msg := do(t, c, "GET", ts.URL+"/api/session", ""); !strings.Contains(msg, `"auth_enabled":false`) {
 		t.Fatalf("вход не должен включиться: %s", msg)
 	}
-	// Пароль задан, поле пустое: это просто неверный пароль, и такие попытки считаются.
-	if err := os.WriteFile(f, []byte("root:$1$abcdefgh$irWbblnpmw.5z7wgBnprh0:19000:0:99999:7:::\n"), 0o600); err != nil {
-		t.Fatal(err)
+}
+
+// Пароль в системе есть: пустое поле — просто неверный пароль.
+func TestEmptyFieldWhenPasswordIsSet(t *testing.T) {
+	setShadow(t, shadowSet)
+	h := newTestHandler(t)
+	if code, body, ck := post(t, h, "192.168.1.20:1", "192.168.1.1", "/api/login", `{"username":"root","password":""}`); code != 401 || len(ck) != 0 || !strings.Contains(body, "неверный пароль") {
+		t.Fatalf("пустое поле при заданном пароле: %d %s", code, body)
 	}
-	if r, _ := do(t, c, "POST", ts.URL+"/api/login", `{"username":"root","password":""}`); r.StatusCode != 401 || len(r.Cookies()) != 0 {
-		t.Fatalf("пустое поле при заданном пароле: %d", r.StatusCode)
+	if code, _, _ := post(t, h, "192.168.1.20:1", "192.168.1.1", "/api/auth", `{"enabled":true,"password":""}`); code != 400 {
+		t.Fatalf("включение входа с пустым полем при заданном пароле: %d", code)
 	}
 }
