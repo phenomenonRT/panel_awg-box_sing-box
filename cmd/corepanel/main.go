@@ -152,7 +152,8 @@ func run(args []string) {
 		}()
 	}
 
-	hs := &http.Server{Addr: pnl.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	hs := &http.Server{Addr: pnl.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout: 2 * time.Minute} // брошенные keep-alive-соединения не копятся (потоки журнала это не касается)
 	go func() {
 		fmt.Printf("corepanel %s (%s/%s) слушает %s, данные: %s\n", version, info.OSName, info.Arch, pnl.Listen, info.DataDir)
 		if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
