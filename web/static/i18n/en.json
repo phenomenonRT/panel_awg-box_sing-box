@@ -1791,5 +1791,11 @@
 "запись root в shadow закрыта для входа по паролю (в поле пароля `*` или `!`): задайте пароль по SSH командой passwd": "the root entry in shadow is closed to password login (`*` or `!` in the password field): set a password over SSH with the passwd command",
 "у root в системе нет пароля, поэтому вход без пароля разрешён только из локальной сети и только по IP-адресу роутера; задайте пароль по SSH командой passwd": "root has no password on the system, so passwordless login is allowed only from the local network and only by the router's IP address; set a password over SSH with the passwd command",
 "у root в системе нет пароля: оставьте поле пароля пустым": "root has no password on the system: leave the password field empty",
-"у пользователя root не задан пароль": "the root user has no password set"
+"у пользователя root не задан пароль": "the root user has no password set",
+"(копия settings.json.bak недоступна или тоже повреждена)": "(the settings.json.bak copy is unavailable or also damaged)",
+"), копии нет: параметры панели сброшены, вход по паролю выключен — включите его снова в разделе «Система»": "), no copy: panel parameters were reset, password login is off — turn it on again in the “System” section",
+"): восстановлена копия предыдущей версии": "): the copy of the previous version was restored",
+"): восстановлена копия предыдущей версии, испорченный файл сохранён как settings.json.corrupt": "): the copy of the previous version was restored, the damaged file was kept as settings.json.corrupt",
+"не удалось прочитать panel.json (": "could not read panel.json (",
+"не удалось прочитать settings.json (": "could not read settings.json ("
 }

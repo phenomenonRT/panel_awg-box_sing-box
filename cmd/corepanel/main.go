@@ -116,6 +116,10 @@ func run(args []string) {
 	inst := installer.New(info)
 	sup := supervisor.New(info, inst, st.Get)
 	srv := server.New(version, info, st, sup, inst)
+	for _, m := range st.Recovered() { // файл повреждён обрывом записи: сообщаем в журнал и в колокольчик
+		fmt.Fprintln(os.Stderr, m)
+		sup.Logs.Add("[panel] " + m)
+	}
 
 	srv.Updater.Restart = func() error {
 		exe, err := os.Executable()

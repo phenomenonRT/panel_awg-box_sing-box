@@ -21,6 +21,15 @@ type Store struct {
 	pnl *Panel
 	// fresh — файла настроек ещё нет (первая установка).
 	fresh bool
+	// recovered — что пришлось восстановить из копии после обрыва записи (например, отключения питания).
+	recovered []string
+}
+
+// Recovered возвращает описания файлов, которые были повреждены и восстановлены из копии.
+func (st *Store) Recovered() []string {
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	return append([]string(nil), st.recovered...)
 }
 
 // Fresh сообщает, что это первая установка: настройки ещё не сохранялись.
@@ -47,9 +56,20 @@ func Open(dir string) (*Store, error) {
 	}
 	st := &Store{dir: dir}
 	set := model.Default()
-	if b, err := os.ReadFile(filepath.Join(dir, "settings.json")); err == nil {
+	spath := filepath.Join(dir, "settings.json")
+	if b, err := os.ReadFile(spath); err == nil {
 		if err := json.Unmarshal(b, set); err != nil {
-			return nil, errors.New("settings.json повреждён: " + err.Error() + " (копия предыдущей версии — settings.json.bak)")
+			// Обрыв записи (отключение питания) оставляет пустой или неполный файл. Раньше панель после этого
+			// не запускалась вовсе; теперь берём копию предыдущей версии, а испорченный файл сохраняем рядом.
+			prev := model.Default()
+			bb, berr := os.ReadFile(spath + ".bak")
+			if berr != nil || json.Unmarshal(bb, prev) != nil {
+				return nil, errors.New("settings.json повреждён: " + err.Error() + " (копия settings.json.bak недоступна или тоже повреждена)")
+			}
+			_ = os.Rename(spath, spath+".corrupt")
+			_ = writeFile(spath, bb)
+			set = prev
+			st.recovered = append(st.recovered, "не удалось прочитать settings.json ("+err.Error()+"): восстановлена копия предыдущей версии, испорченный файл сохранён как settings.json.corrupt")
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
@@ -59,10 +79,24 @@ func Open(dir string) (*Store, error) {
 	set.Normalize()
 	st.set = set
 
-	if b, err := os.ReadFile(filepath.Join(dir, "panel.json")); err == nil {
+	ppath := filepath.Join(dir, "panel.json")
+	if b, err := os.ReadFile(ppath); err == nil {
 		var p Panel
 		if err := json.Unmarshal(b, &p); err != nil {
-			return nil, errors.New("panel.json повреждён: " + err.Error())
+			var prev Panel
+			bb, berr := os.ReadFile(ppath + ".bak")
+			if berr == nil && json.Unmarshal(bb, &prev) == nil {
+				_ = os.Rename(ppath, ppath+".corrupt")
+				_ = writeFile(ppath, bb)
+				p = prev
+				st.recovered = append(st.recovered, "не удалось прочитать panel.json ("+err.Error()+"): восстановлена копия предыдущей версии")
+			} else {
+				// копии нет: панель должна запуститься, иначе роутером нельзя управлять. Параметры панели сбрасываются
+				// к начальным (вход выключен, доступ только из локальной сети) — включите вход заново в «Системе».
+				_ = os.Rename(ppath, ppath+".corrupt")
+				p = Panel{}
+				st.recovered = append(st.recovered, "не удалось прочитать panel.json ("+err.Error()+"), копии нет: параметры панели сброшены, вход по паролю выключен — включите его снова в разделе «Система»")
+			}
 		}
 		st.pnl = &p
 	}
@@ -97,8 +131,9 @@ func (st *Store) Set(s *model.Settings) error {
 		return err
 	}
 	path := filepath.Join(st.dir, "settings.json")
-	if old, err := os.ReadFile(path); err == nil {
-		_ = os.WriteFile(path+".bak", old, 0o600)
+	// копию делаем только из целого файла: иначе испорченный файл затёр бы последнюю хорошую копию
+	if old, err := os.ReadFile(path); err == nil && json.Valid(old) {
+		_ = writeFile(path+".bak", old)
 	}
 	if err := writeFile(path, b); err != nil {
 		return err
@@ -107,12 +142,38 @@ func (st *Store) Set(s *model.Settings) error {
 	return nil
 }
 
+// writeFile записывает файл так, чтобы он пережил внезапное отключение питания: данные сбрасываются на
+// носитель до переименования, а после него сбрасывается и каталог. Без этого на флеш-памяти роутера после
+// обрыва питания на месте файла нередко оказывался пустой.
 func writeFile(path string, b []byte) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(path)); err == nil { // не везде поддерживается: ошибку не считаем сбоем
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
 }
 
 // ---------- учётные данные панели ----------
@@ -125,7 +186,7 @@ func (st *Store) Panel(defaultListen string) (Panel, error) {
 		return *st.pnl, nil
 	}
 	np := Panel{Listen: defaultListen, Epoch: RandomToken(8)}
-	if st.pnl != nil { // panel.json от старой версии: сохраняем адрес, вход выключен
+	if st.pnl != nil && st.pnl.Listen != "" { // panel.json от старой версии: сохраняем адрес, вход выключен
 		np.Listen = st.pnl.Listen
 	}
 	if err := st.savePanelLocked(&np); err != nil {
@@ -137,7 +198,11 @@ func (st *Store) Panel(defaultListen string) (Panel, error) {
 
 func (st *Store) savePanelLocked(p *Panel) error {
 	b, _ := json.MarshalIndent(p, "", "  ")
-	return writeFile(filepath.Join(st.dir, "panel.json"), b)
+	path := filepath.Join(st.dir, "panel.json")
+	if old, err := os.ReadFile(path); err == nil && json.Valid(old) {
+		_ = writeFile(path+".bak", old)
+	}
+	return writeFile(path, b)
 }
 
 // SetAuth включает или выключает вход по паролю root. Смена состояния завершает все сессии.
