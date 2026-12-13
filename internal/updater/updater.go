@@ -434,6 +434,9 @@ func (u *Updater) run(assetURL, sumsURL, digest, ver string) error {
 		}
 		h := sha256.New()
 		_, err = io.Copy(io.MultiWriter(f, h), resp.Body)
+		if err == nil {
+			err = f.Sync() // иначе после обрыва питания на месте панели может остаться пустой файл
+		}
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}
@@ -469,6 +472,10 @@ func (u *Updater) run(assetURL, sumsURL, digest, ver string) error {
 	if err := os.Rename(tmp, exe); err != nil {
 		os.Remove(tmp)
 		return fmt.Errorf("не удалось заменить %s: %v", exe, err)
+	}
+	if d, err := os.Open(filepath.Dir(exe)); err == nil { // запись о переименовании тоже должна дойти до носителя
+		_ = d.Sync()
+		d.Close()
 	}
 	u.add("файл заменён, перезапускаю панель")
 	time.Sleep(1500 * time.Millisecond) // дать интерфейсу прочитать состояние

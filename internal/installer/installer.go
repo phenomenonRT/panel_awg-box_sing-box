@@ -832,6 +832,10 @@ func (in *Installer) extractStream(body io.Reader, core, dst string) error {
 		}
 		return fmt.Errorf("обрыв загрузки: %v", err)
 	}
+	if err := out.Sync(); err != nil { // после обрыва питания файл ядра не должен оказаться пустым
+		out.Close()
+		return err
+	}
 	return out.Close()
 }
 
@@ -852,6 +856,10 @@ func writeRaw(src io.Reader, dst string) error {
 			return err
 		}
 		return fmt.Errorf("обрыв загрузки: %v", err)
+	}
+	if err := out.Sync(); err != nil { // после обрыва питания файл ядра не должен оказаться пустым
+		out.Close()
+		return err
 	}
 	return out.Close()
 }
