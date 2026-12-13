@@ -20,7 +20,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"corepanel/internal/dlnet"
@@ -50,14 +49,8 @@ type Server struct {
 	Kmods   *kmods.Manager
 	Updater *updater.Updater
 
-	mu    sync.Mutex
 	key   []byte // ключ подписи сессий (хранится на диске — вход переживает перезапуск панели)
-	fails map[string]*failure
-}
-
-type failure struct {
-	n     int
-	until time.Time
+	guard *guard // ограничитель подбора пароля root (вход и включение входа)
 }
 
 func New(version string, info platform.Info, st *store.Store, sup *supervisor.Supervisor, inst *installer.Installer) *Server {
@@ -81,7 +74,7 @@ func New(version string, info platform.Info, st *store.Store, sup *supervisor.Su
 	}
 	return &Server{Version: version, Info: info, St: st, Sup: sup, Inst: inst, Kmods: kmods.New(info),
 		Updater: updater.New(version, info, st.Get, nil),
-		key:     loadKey(st.Dir()), fails: map[string]*failure{}}
+		key:     loadKey(st.Dir()), guard: newGuard()}
 }
 
 func loadKey(dir string) []byte {
@@ -337,7 +330,9 @@ func (s *Server) authed(r *http.Request) bool {
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	p := s.St.PanelInfo()
-	ok(w, map[string]any{"authenticated": s.authed(r), "auth_enabled": p.AuthEnabled, "user": "root"})
+	// «Пароля нет» сообщаем только тем, кому всё равно можно войти без него (локальная сеть, свой адрес).
+	blank := isLocalAddr(clientIP(r)) && hostAllowed(r.Host) && sysauth.Blank("root")
+	ok(w, map[string]any{"authenticated": s.authed(r), "auth_enabled": p.AuthEnabled, "user": "root", "no_password": blank})
 }
 
 func clientIP(r *http.Request) string {
@@ -354,44 +349,62 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := clientIP(r)
-	s.mu.Lock()
-	f := s.fails[ip]
-	if f != nil && time.Now().Before(f.until) {
-		s.mu.Unlock()
-		fail(w, 429, "слишком много попыток, подождите немного")
+	if !s.allowTry(w, ip) {
 		return
 	}
-	s.mu.Unlock()
-	good, verr := false, error(nil)
+	good, blank := false, false
 	if in.Username == "" || in.Username == "root" {
-		good, verr = sysauth.Verify("root", in.Password)
-	}
-	if verr != nil && !good {
-		fail(w, 400, "Не удаётся проверить пароль root: "+verr.Error())
-		return
+		var handled bool
+		if good, blank, handled = s.checkRoot(w, r, ip, in.Password, "Не удаётся проверить пароль root: ", 400); handled {
+			return
+		}
 	}
 	if !good {
-		s.mu.Lock()
-		if f == nil {
-			f = &failure{}
-			s.fails[ip] = f
-		}
-		f.n++
-		if f.n >= 5 {
-			f.until = time.Now().Add(time.Duration(f.n) * 10 * time.Second)
-		}
-		s.mu.Unlock()
 		time.Sleep(500 * time.Millisecond)
+		if blank {
+			fail(w, 401, "у root в системе нет пароля: оставьте поле пароля пустым")
+			return
+		}
 		fail(w, 401, "неверный пароль root")
 		return
 	}
-	s.mu.Lock()
-	delete(s.fails, ip)
-	s.mu.Unlock()
+	s.guard.success(ip)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.makeToken(), Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds())})
 	p := s.St.PanelInfo()
 	ok(w, map[string]any{"authenticated": true, "auth_enabled": p.AuthEnabled, "user": "root"})
+}
+
+// checkRoot проверяет введённый пароль root. Если у root в системе пароля нет (как у только что поставленного
+// OpenWrt), подходит пустое поле, как и при входе на сам роутер, но только из локальной сети и только когда
+// панель открыта по IP или локальному имени: иначе страница в чужом домене с подменённым DNS входила бы за пользователя.
+// handled=true — ответ уже отправлен (ошибка проверки или отказ).
+func (s *Server) checkRoot(w http.ResponseWriter, r *http.Request, ip, pw, errPrefix string, errCode int) (good, blank, handled bool) {
+	if sysauth.Blank("root") {
+		if !isLocalAddr(ip) || !hostAllowed(r.Host) {
+			s.guard.refund(ip)
+			fail(w, 403, "у root в системе нет пароля, поэтому вход без пароля разрешён только из локальной сети и только по IP-адресу роутера; задайте пароль по SSH командой passwd")
+			return false, true, true
+		}
+		return pw == "", true, false
+	}
+	good, err := sysauth.Verify("root", pw)
+	if err != nil && !good {
+		s.guard.refund(ip)
+		fail(w, errCode, errPrefix+err.Error())
+		return false, false, true
+	}
+	return good, false, false
+}
+
+// allowTry занимает попытку проверки пароля root; при превышении лимита отвечает 429.
+func (s *Server) allowTry(w http.ResponseWriter, ip string) bool {
+	wait, ok := s.guard.begin(ip)
+	if !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+		fail(w, 429, "слишком много попыток, подождите немного")
+	}
+	return ok
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -410,15 +423,24 @@ func (s *Server) setAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Enabled {
-		okp, err := sysauth.Verify("root", in.Password)
-		if err != nil && !okp {
-			fail(w, 400, "Вход не включён: "+err.Error())
+		ip := clientIP(r)
+		if !s.allowTry(w, ip) {
+			return
+		}
+		okp, blank, handled := s.checkRoot(w, r, ip, in.Password, "Вход не включён: ", 400)
+		if handled {
 			return
 		}
 		if !okp {
+			time.Sleep(500 * time.Millisecond)
+			if blank {
+				fail(w, 400, "у root в системе нет пароля: оставьте поле пароля пустым")
+				return
+			}
 			fail(w, 400, "неверный пароль root")
 			return
 		}
+		s.guard.success(ip)
 	}
 	if err := s.St.SetAuth(in.Enabled); err != nil {
 		fail(w, 500, err.Error())
@@ -435,12 +457,45 @@ func (s *Server) setAuth(w http.ResponseWriter, r *http.Request) {
 // (иначе открытая на WAN панель была бы доступна всему интернету без пароля).
 func (s *Server) localOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.St.PanelInfo().AuthEnabled && !isLocalAddr(clientIP(r)) {
-			fail(w, 403, "вход в панель выключен, поэтому она доступна только из локальной сети; включите вход по паролю root в разделе «Система»")
-			return
+		if !s.St.PanelInfo().AuthEnabled {
+			if !isLocalAddr(clientIP(r)) {
+				fail(w, 403, "вход в панель выключен, поэтому она доступна только из локальной сети; включите вход по паролю root в разделе «Система»")
+				return
+			}
+			// Защита от DNS-rebinding: чужая страница в браузере может заставить свой домен указывать
+			// на роутер и управлять панелью без пароля. Её выдаёт имя в заголовке Host.
+			if !hostAllowed(r.Host) {
+				fail(w, 403, "пока вход по паролю выключен, панель открывается только по IP-адресу роутера или его локальному имени; откройте её по адресу вида http://192.168.1.1 или включите вход по паролю root в разделе «Система»")
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// hostAllowed: можно ли обращаться к панели без пароля по такому имени в Host. Подходят IP-адрес,
+// localhost, короткое имя без точек (router) и локальные зоны; чужой домен — признак подмены DNS.
+func hostAllowed(hostport string) bool {
+	h := hostport
+	if hh, _, err := net.SplitHostPort(hostport); err == nil {
+		h = hh
+	}
+	h = strings.ToLower(strings.TrimSuffix(strings.Trim(h, "[]"), "."))
+	if h == "" {
+		return false
+	}
+	if _, err := netip.ParseAddr(strings.Split(h, "%")[0]); err == nil {
+		return true
+	}
+	if !strings.Contains(h, ".") {
+		return true
+	}
+	for _, z := range []string{".lan", ".local", ".localdomain", ".localhost", ".home.arpa", ".internal", ".intranet", ".home"} {
+		if strings.HasSuffix(h, z) {
+			return true
+		}
+	}
+	return false
 }
 
 func isLocalAddr(ip string) bool {

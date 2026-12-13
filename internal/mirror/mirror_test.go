@@ -76,3 +76,23 @@ func TestCheck(t *testing.T) {
 		t.Errorf("404: %+v", res[3])
 	}
 }
+
+func TestParseDigest(t *testing.T) {
+	sum := strings.Repeat("aB", 32)
+	if got := ParseDigest("sha256:" + sum); got != strings.ToLower(sum) {
+		t.Fatalf("сумма не разобрана: %q", got)
+	}
+	for _, bad := range []string{"", "sha256:", "sha256:abc", "md5:" + sum, sum, "sha256:" + strings.Repeat("zz", 32)} {
+		if got := ParseDigest(bad); got != "" {
+			t.Fatalf("%q должно отвергаться, получено %q", bad, got)
+		}
+	}
+}
+
+func TestDirectOnly(t *testing.T) {
+	gh := "https://github.com/o/r/releases/download/v1/x"
+	got := DirectOnly([]string{"https://ghfast.top/" + gh, "https://github.com.evil.example/" + gh, gh, "https://objects.githubusercontent.com/x"})
+	if len(got) != 2 || got[0] != gh || got[1] != "https://objects.githubusercontent.com/x" {
+		t.Fatalf("прямые адреса: %v", got)
+	}
+}
