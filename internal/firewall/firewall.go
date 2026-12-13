@@ -203,6 +203,9 @@ func genNft(sp *Spec) *Scripts {
 	b.WriteString("}\n")
 
 	down := "nft delete table ip corepanel 2>/dev/null\n"
+	if sp.Mode == "tproxy" {
+		down += fmt.Sprintf("ip rule del fwmark %d lookup %d 2>/dev/null\nip route del local 0.0.0.0/0 dev lo table %d 2>/dev/null\n", sp.FwMark, sp.RouteTable, sp.RouteTable)
+	}
 	var up strings.Builder
 	up.WriteString("# corepanel: включение прозрачного проксирования (nftables)\n")
 	up.WriteString(tolerant(down))
@@ -210,7 +213,6 @@ func genNft(sp *Spec) *Scripts {
 	if sp.Mode == "tproxy" {
 		fmt.Fprintf(&up, "ip rule add fwmark %d lookup %d 2>/dev/null\n", sp.FwMark, sp.RouteTable)
 		fmt.Fprintf(&up, "ip route replace local 0.0.0.0/0 dev lo table %d\n", sp.RouteTable)
-		down += fmt.Sprintf("ip rule del fwmark %d lookup %d 2>/dev/null\nip route del local 0.0.0.0/0 dev lo table %d 2>/dev/null\n", sp.FwMark, sp.RouteTable, sp.RouteTable)
 	}
 	return &Scripts{Up: up.String(), Down: tolerant(down)}
 }

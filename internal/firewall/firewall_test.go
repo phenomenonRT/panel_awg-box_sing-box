@@ -256,3 +256,22 @@ func TestCheckNodeIfaceRoutes(t *testing.T) {
 		t.Errorf("второй узел: %+v", c[1])
 	}
 }
+
+// Повторное включение без снятия (например, после перезапуска панели) не должно плодить ip rule:
+// перед добавлением правила маршрутизации включающий скрипт сначала убирает старое.
+func TestTProxyUpIsIdempotent(t *testing.T) {
+	for _, be := range []string{"nft", "iptables"} {
+		sc, err := Generate(baseSpec("tproxy", be))
+		if err != nil {
+			t.Fatal(err)
+		}
+		del := strings.Index(sc.Up, "ip rule del fwmark 1 lookup 100")
+		add := strings.Index(sc.Up, "ip rule add fwmark 1 lookup 100")
+		if del < 0 || add < 0 || del > add {
+			t.Errorf("%s: перед «ip rule add» должно быть «ip rule del» (del=%d add=%d)\n%s", be, del, add, sc.Up)
+		}
+		if !strings.Contains(sc.Down, "ip rule del fwmark 1 lookup 100") {
+			t.Errorf("%s: снятие не убирает ip rule", be)
+		}
+	}
+}

@@ -162,6 +162,8 @@ main{padding:14px 16px 120px}
 .ft .cat td{display:block}
 }
 @media(max-width:420px){.top{padding:0 10px;gap:6px}#bar .row .btn{flex:1}.kv{grid-template-columns:1fr}.kv dt{margin-top:4px}}
+/* телефон и сенсорные экраны: строка с галочкой — цель не меньше 32px (рекомендация WCAG 2.2: от 24px), сама галочка крупнее */
+@media(max-width:640px),(pointer:coarse){.check{min-height:32px;gap:10px;margin-bottom:4px}.check input{width:22px;height:22px;flex:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:2s!important}}
 
 /* установка недоступна: не хватает места */
@@ -500,7 +502,7 @@ input[type=radio]{accent-color:var(--accent);width:16px;height:16px;cursor:point
 .notif-item .badge{margin-left:6px}
 .notif-text{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
 .notif>a{display:inline-block;margin-top:8px}
-@media(max-width:420px){.top>a.small{font-size:0}.top>a.small .dot{font-size:12px;margin:0}}
+@media(max-width:420px){.top>a.small{font-size:0;display:inline-flex;align-items:center;justify-content:center;min-width:32px;min-height:32px}.top>a.small .dot{font-size:12px;margin:0}}
 .gsec{margin:18px 0 10px}
 .card.issub{border-left:3px solid var(--ok)}
 .card.issub.ismain{border-left-color:var(--accent)}
