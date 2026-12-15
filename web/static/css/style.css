@@ -507,3 +507,5 @@ input[type=radio]{accent-color:var(--accent);width:16px;height:16px;cursor:point
 .gsec{margin:18px 0 10px}
 .card.issub{border-left:3px solid var(--ok)}
 .card.issub.ismain{border-left-color:var(--accent)}
+.subram{margin-top:8px;display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.subram .check{font-size:13px}

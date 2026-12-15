@@ -180,6 +180,23 @@ func (s *Supervisor) RuntimeDir(core string) string {
 	return filepath.Join(s.Info.DataDir, "runtime", core)
 }
 
+// ConfigDir — где лежит сгенерированный конфиг ядра. В нём пароли и ключи всех узлов, поэтому при наличии подписок
+// в ОЗУ он тоже лежит в ОЗУ (/tmp), а не рядом с рабочим каталогом ядра на флеш-памяти.
+func (s *Supervisor) ConfigDir(set *model.Settings) string {
+	if set != nil && set.HasRAM() {
+		return filepath.Join(os.TempDir(), "corepanel", "run", set.Core)
+	}
+	return s.RuntimeDir(set.Core)
+}
+
+// otherConfigDir — второе место, где мог остаться конфиг при другом режиме.
+func (s *Supervisor) otherConfigDir(set *model.Settings) string {
+	if set.HasRAM() {
+		return s.RuntimeDir(set.Core)
+	}
+	return filepath.Join(os.TempDir(), "corepanel", "run", set.Core)
+}
+
 // RuleSetsRAMDir — временный каталог наборов. На роутерах /tmp находится в RAM.
 func (s *Supervisor) RuleSetsRAMDir(core string) string {
 	return filepath.Join(os.TempDir(), "corepanel", "rulesets", core)
@@ -209,6 +226,7 @@ func settingsWithRuleSetPaths(set *model.Settings, ramDir string) *model.Setting
 
 // Render генерирует конфиг для выбранного ядра.
 func Render(set *model.Settings) (*gen.Result, error) {
+	set = set.WithoutOfflineRefs() // узлы подписки в ОЗУ, которая ещё не скачана, в конфиг не попадают
 	ramDir := ""
 	if set.General.RuleSetsRAM {
 		ramDir = filepath.Join(os.TempDir(), "corepanel", "rulesets", set.Core)
@@ -374,10 +392,16 @@ func (s *Supervisor) startLocked(set *model.Settings, userInitiated bool) error 
 		res.Warnings = append(res.Warnings, w)
 		s.Logs.Add("[panel] " + w)
 	}
-	cfgPath := filepath.Join(dir, res.Filename)
+	cfgDir := s.ConfigDir(set)
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		return err
+	}
+	cfgPath := filepath.Join(cfgDir, res.Filename)
 	if err := writeAtomic(cfgPath, []byte(res.Config), 0o600); err != nil {
 		return err
 	}
+	// конфиг, оставшийся от другого режима (до включения подписок в ОЗУ он лежал на флеш-памяти), не должен там храниться
+	_ = os.Remove(filepath.Join(s.otherConfigDir(set), res.Filename))
 
 	if out, err := checkConfig(set.Core, bin, dir, cfgPath); err != nil {
 		s.lastErr = "ядро отклонило конфигурацию: " + out

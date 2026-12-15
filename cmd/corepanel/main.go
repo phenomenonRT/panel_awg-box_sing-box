@@ -17,6 +17,7 @@ import (
 	"corepanel/internal/platform"
 	"corepanel/internal/server"
 	"corepanel/internal/store"
+	"corepanel/internal/subs"
 	"corepanel/internal/supervisor"
 	"corepanel/internal/updater"
 )
@@ -147,13 +148,44 @@ func run(args []string) {
 		resume = true
 		_ = os.Remove(filepath.Join(info.DataDir, updater.ResumeMarker))
 	}
+	// Подписки в ОЗУ: узлы на флеш-памяти не хранятся. После перезапуска панели они берутся из снимка во временном
+	// каталоге, после перезагрузки роутера скачиваются заново (сеть поднимается не сразу — попытки повторяются).
+	subsMgr := subs.New(st, filepath.Join(os.TempDir(), "corepanel", "subs"))
+	subsMgr.Log = func(m string) { sup.Logs.Add("[panel] " + m) }
+	subsMgr.Changed = func(reason string) {
+		go func() {
+			for i := 0; i < 90 && sup.Status().State == "starting"; i++ { // ядро ещё запускается — ждём
+				time.Sleep(time.Second)
+			}
+			if sup.Status().State != "running" {
+				return
+			}
+			set := st.Get()
+			if _, err := supervisor.Render(set); err != nil { // не останавливаем рабочее ядро ради конфигурации, которую оно не примет
+				sup.Logs.Add("[panel] не удалось применить обновлённую подписку: " + err.Error())
+				return
+			}
+			sup.Logs.Add("[panel] ядро запускается заново с новыми узлами: " + reason)
+			if err := sup.Restart(set); err != nil {
+				sup.Logs.Add("[panel] не удалось запустить ядро с новыми узлами подписки: " + err.Error())
+			}
+		}()
+	}
+	srv.Subs = subsMgr
+	subsMgr.Restore()
+
 	// ядро, пережившее перезапуск панели, подхватываем; второе запускать не нужно
 	if !sup.Adopt(st.Get()) && (st.Get().Autostart || resume) {
 		go func() {
+			// даём подпискам в ОЗУ шанс скачаться до запуска: ядро сразу стартует с узлами и не перезапускается
+			subsMgr.Prime(context.Background(), 60*time.Second)
 			if err := sup.Start(st.Get()); err != nil {
 				sup.Logs.Add("[panel] автозапуск не удался: " + err.Error())
 			}
+			subsMgr.Run(context.Background())
 		}()
+	} else {
+		go subsMgr.Run(context.Background())
 	}
 
 	hs := &http.Server{Addr: pnl.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second,

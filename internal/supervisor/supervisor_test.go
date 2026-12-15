@@ -178,3 +178,68 @@ func TestStatusStartingWhenBusy(t *testing.T) {
 		t.Errorf("ждали starting с пометкой: %+v", st)
 	}
 }
+
+func ramSub(set *model.Settings, inRAM bool) {
+	set.Nodes = []model.Node{{Name: "NL", Type: "vless", Server: "nl.secret.example", Port: 443, UUID: "11111111-1111-1111-1111-111111111111"}}
+	set.Groups = []model.Group{{Name: "Sub", Type: "selector", Members: []string{"NL"}}}
+	set.Subscriptions = []model.Subscription{{URL: "http://sub/", Group: "Sub", RAM: inRAM, Nodes: []model.SubscriptionNode{{SourceName: "nl", NodeName: "NL"}}}}
+}
+
+func TestConfigGoesToRAMWhenSubscriptionIsInRAM(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	sup, set := fakeCore(t, `trap 'exit 0' TERM; while true; do sleep 0.1; done`)
+	flash := filepath.Join(sup.RuntimeDir("amnezia"), "config.json")
+	ram := filepath.Join(tmp, "corepanel", "run", "amnezia", "config.json")
+
+	// конфиг, оставшийся на флеш-памяти от прежнего режима, должен исчезнуть
+	os.MkdirAll(filepath.Dir(flash), 0o755)
+	os.WriteFile(flash, []byte(`{"old":"nl.secret.example"}`), 0o600)
+	ramSub(set, true)
+	if err := sup.Start(set); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(flash); err == nil {
+		t.Fatal("конфиг с узлами подписки в ОЗУ остался на флеш-памяти")
+	}
+	b, err := os.ReadFile(ram)
+	if err != nil || !strings.Contains(string(b), "nl.secret.example") {
+		t.Fatalf("конфиг должен лежать во временном каталоге: %v", err)
+	}
+	if fi, _ := os.Stat(ram); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("права на конфиг: %v", fi.Mode().Perm())
+	}
+	if err := sup.Stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	// подписку вернули в обычный режим: конфиг снова на месте, а временная копия убрана
+	ramSub(set, false)
+	if err := sup.Start(set); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(flash); err != nil {
+		t.Fatal("в обычном режиме конфиг лежит как раньше:", err)
+	}
+	if _, err := os.Stat(ram); err == nil {
+		t.Fatal("временная копия конфига должна быть удалена")
+	}
+}
+
+func TestRenderWithUnloadedRAMSubscription(t *testing.T) {
+	set := model.Default()
+	ramSub(set, true)
+	set.Nodes = []model.Node{{Name: "NL", Disabled: true, Offline: true}} // подписка ещё не скачана
+	set.Rules = []model.Rule{{Type: "domain_suffix", Values: []string{"a.com"}, Outbound: "Sub"}, {Type: "domain_suffix", Values: []string{"b.com"}, Outbound: "NL"}}
+	set.Normalize()
+	res, err := Render(set)
+	if err != nil {
+		t.Fatalf("до загрузки подписки конфиг должен собираться: %v", err)
+	}
+	if strings.Contains(res.Config, `"NL"`) && strings.Contains(res.Config, `"server"`) {
+		t.Fatalf("заглушка не должна попадать в конфиг как сервер: %s", res.Config)
+	}
+	if set.Rules[1].Outbound != "NL" {
+		t.Fatal("настройки пользователя генерация менять не должна")
+	}
+}
