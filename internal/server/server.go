@@ -157,6 +157,7 @@ func (s *Server) Handler() http.Handler {
 	api("GET", "core/job", func(w http.ResponseWriter, r *http.Request) { ok(w, s.Inst.Job.Snapshot()) }, true)
 	api("POST", "import", s.importText, true)
 	api("POST", "import/url", s.importURL, true)
+	api("POST", "import/info", s.subInfo, true)
 	api("POST", "keygen", s.keygen, true)
 	api("GET", "interfaces", s.interfaces, true)
 	api("POST", "interface/restart", s.restartInterface, true)
@@ -794,23 +795,24 @@ type urlImport struct {
 	UserAgent string `json:"user_agent"` // каким заголовком получен ответ
 }
 
-func (s *Server) importURL(w http.ResponseWriter, r *http.Request) {
+// subscriptionRequest разбирает запрос «скачать подписку» и скачивает её; при ошибке ответ уже отправлен.
+func (s *Server) subscriptionRequest(w http.ResponseWriter, r *http.Request) (urlImport, bool) {
 	var in struct {
 		URL       string
 		UserAgent string `json:"user_agent"`
 	}
 	if !decode(w, r, &in) {
-		return
+		return urlImport{}, false
 	}
 	u, err := url.Parse(strings.TrimSpace(in.URL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		fail(w, 400, "нужен http(s)-адрес подписки")
-		return
+		return urlImport{}, false
 	}
 	tr, err := dlnet.Transport(s.St.Get().Download)
 	if err != nil {
 		fail(w, 400, err.Error())
-		return
+		return urlImport{}, false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
@@ -824,9 +826,29 @@ func (s *Server) importURL(w http.ResponseWriter, r *http.Request) {
 	best, err := fetchSubscription(ctx, &http.Client{Transport: tr}, u.String(), agents)
 	if err != nil {
 		fail(w, 502, err.Error())
+		return urlImport{}, false
+	}
+	return best, true
+}
+
+func (s *Server) importURL(w http.ResponseWriter, r *http.Request) {
+	if best, good := s.subscriptionRequest(w, r); good {
+		ok(w, best)
+	}
+}
+
+// subInfo отдаёт только сведения о подписке (название, трафик, срок) и число узлов. Ничего не сохраняет:
+// ни настройки, ни узлы не меняются, на флеш-память не пишется.
+func (s *Server) subInfo(w http.ResponseWriter, r *http.Request) {
+	best, good := s.subscriptionRequest(w, r)
+	if !good {
 		return
 	}
-	ok(w, best)
+	info := best.Info
+	if info == nil {
+		info = &importer.SubInfo{}
+	}
+	ok(w, map[string]any{"info": info, "nodes": len(best.Nodes), "skipped": len(best.Errors), "user_agent": best.UserAgent})
 }
 
 func fetchSubscription(ctx context.Context, c *http.Client, address string, agents []string) (urlImport, error) {
@@ -871,7 +893,9 @@ func fetchOnce(ctx context.Context, c *http.Client, address, agent string) (impo
 	if err != nil {
 		return importer.Result{}, err
 	}
-	return importer.Parse(string(body)), nil
+	res := importer.Parse(string(body))
+	res.Info = importer.MergeInfo(importer.InfoFromHeaders(resp.Header), res.Info) // заголовки главнее тела
+	return res, nil
 }
 
 func (s *Server) keygen(w http.ResponseWriter, r *http.Request) {

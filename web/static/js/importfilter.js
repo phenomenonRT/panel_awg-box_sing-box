@@ -13,6 +13,9 @@ function parsePorts(text) {
   }).filter(Boolean);
 }
 
+// «NL, DE» → ['nl', 'de']: части имени через запятую, без учёта регистра.
+const wordsOf = (text) => String(text || '').toLowerCase().split(',').map((w) => w.trim()).filter(Boolean);
+
 export function matches(n, f) {
   if (!f) return true;
   if (f.types && f.types.length && !f.types.includes(n.type)) return false;
@@ -22,8 +25,10 @@ export function matches(n, f) {
     const have = [...(n.port ? [[n.port, n.port]] : []), ...(n.server_ports || []).flatMap((p) => parsePorts(p))];
     if (!have.some(([a, b]) => want.some(([c, d]) => a <= d && c <= b))) return false;
   }
-  const words = String(f.name || '').toLowerCase().split(',').map((w) => w.trim()).filter(Boolean);
-  return !words.length || words.some((w) => String(n.name || '').toLowerCase().includes(w));
+  const name = String(n.name || '').toLowerCase();
+  const words = wordsOf(f.name), banned = wordsOf(f.exclude);
+  if (banned.some((w) => name.includes(w))) return false;
+  return !words.length || words.some((w) => name.includes(w));
 }
 
 export const applyFilter = (nodes, f, core) => nodes.filter((n) => coreSupports(n, core) && matches(n, f));
@@ -36,17 +41,18 @@ export function pickNodes(nodes, core, typeNames, initial, title, lead) {
   const ini = initial || {};
   const offTypes = new Set(ini.types ? [...types.keys()].filter((t) => !ini.types.includes(t)) : []);
   const offNets = new Set(ini.networks ? [...nets.keys()].filter((t) => !ini.networks.includes(t)) : []);
-  const f = { ports: ini.ports || '', name: ini.name || '' };
+  const f = { ports: ini.ports || '', name: ini.name || '', exclude: ini.exclude || '' };
   const filter = () => {
     const out = {};
     if (offTypes.size) out.types = [...types.keys()].filter((t) => !offTypes.has(t));
     if (offNets.size) out.networks = [...nets.keys()].filter((t) => !offNets.has(t));
     if (f.ports.trim()) out.ports = f.ports.trim();
     if (f.name.trim()) out.name = f.name.trim();
+    if (f.exclude.trim()) out.exclude = f.exclude.trim();
     return Object.keys(out).length ? out : null;
   };
   // сняты все галочки группы — это «ничего», а не «без ограничения»
-  const chosen = () => usable.filter((n) => !offTypes.has(n.type) && !offNets.has(netOf(n)) && matches(n, { ports: f.ports, name: f.name }));
+  const chosen = () => usable.filter((n) => !offTypes.has(n.type) && !offNets.has(netOf(n)) && matches(n, { ports: f.ports, name: f.name, exclude: f.exclude }));
 
   const total = h('p', { style: 'margin:8px 0 0' });
   const preview = h('ul', { class: 'pick-list small' });
@@ -67,7 +73,8 @@ export function pickNodes(nodes, core, typeNames, initial, title, lead) {
     boxes('Протокол', types, offTypes, (k) => typeNames[k] || k),
     boxes('Транспорт', nets, offNets, (k) => k),
     fgrid(field('Порты', input('ports', '443, 8000-9000'), 'Через запятую, можно диапазоны. Пусто — любые.'),
-      field('Имя содержит', input('name', 'NL, DE'), 'Части имени через запятую: подойдёт любая. Пусто — любые.')),
+      field('Имя содержит', input('name', 'NL, DE'), 'Части имени через запятую: подойдёт любая. Пусто — любые.'),
+      field('Имя не содержит', input('exclude', '⏳, Trial, Expire'), 'Узел, в имени которого есть любая из этих частей, не берётся. Действует и при обновлении подписки.')),
     total, preview);
   paint();
 

@@ -287,7 +287,9 @@ type ImportFilter struct {
 	Types    []string `json:"types,omitempty"`
 	Networks []string `json:"networks,omitempty"`
 	Ports    string   `json:"ports,omitempty"` // «443, 8000-9000»
-	Name     string   `json:"name,omitempty"`  // части имени через запятую
+	Name     string   `json:"name,omitempty"`  // части имени через запятую: подойдёт любая
+	// Exclude — части имени через запятую: узел, в имени которого есть любая из них, не берётся.
+	Exclude string `json:"exclude,omitempty"`
 }
 
 // SubscriptionNode связывает имя узла из подписки с именем в настройках панели.

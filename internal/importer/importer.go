@@ -18,6 +18,8 @@ import (
 type Result struct {
 	Nodes  []model.Node `json:"nodes"`
 	Errors []string     `json:"errors"`
+	// Info — что сообщил провайдер подписки (название, расход трафика, срок). Не хранится.
+	Info *SubInfo `json:"info,omitempty"`
 }
 
 // Parse принимает произвольный текст: список ссылок, base64-подписку или
@@ -65,9 +67,14 @@ func parse(text string) Result {
 		return res
 	}
 	text = DecodeSubscription(text)
+	var info SubInfo
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			info.parseComment(line)
 			continue
 		}
 		n, err := ParseLink(line)
@@ -75,8 +82,13 @@ func parse(text string) Result {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", shorten(line), err))
 			continue
 		}
+		if isInfoNode(n) { // не сервер, а сведения о подписке: остаток трафика, срок
+			info.fromInfoNode(n)
+			continue
+		}
 		res.Nodes = append(res.Nodes, n)
 	}
+	res.Info = MergeInfo(SubInfo{}, &info)
 	if len(res.Nodes) == 0 && len(res.Errors) == 0 {
 		res.Errors = append(res.Errors, "не найдено ни одной ссылки")
 	}
