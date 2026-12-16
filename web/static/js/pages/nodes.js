@@ -1,4 +1,4 @@
-import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, pw, lines, csv, sel, chk, area, modal, confirmBox, toast, toastErr, help, dur } from '../ui.js';
+import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, pw, lines, csv, sel, chk, area, modal, confirmBox, toast, toastErr, help, dur, fmtBytes } from '../ui.js';
 import { get, post } from '../api.js';
 import * as st from '../state.js';
 import { loadAwgStates, awgBadge, delayClass } from '../awgstatus.js';
@@ -388,6 +388,12 @@ export default async function (root) {
   }
   const subscriptionsBox = h('div');
   const subscriptionsResult = h('div');
+  // Сведения провайдера о подписках (название, трафик, срок) живут только в памяти страницы: ни в настройки,
+  // ни на флеш-память они не попадают. Заполняются при каждом скачивании подписки и по кнопке «Остаток».
+  const subInfo = new Map();
+  const infoBusy = new Set();
+  const remember = (url, result) => { subInfo.set(url, { info: (result && result.info) || null, at: Date.now() }); };
+  const infoOf = (url) => (subInfo.get(url) || {}).info || null;
   let subscriptionsBusy = false;
   const subscriptionNodeName = (n) => {
     const name = String(n.name || '').trim();
@@ -400,7 +406,7 @@ export default async function (root) {
       errorNote(errors));
   }
   // Группа подписки: все узлы одним списком (по пингу выбирается лучший); при обновлении подписки состав синхронизируется.
-  const subTitle = (sub) => { try { return new URL(sub.url).hostname; } catch { return 'Подписка'; } };
+  const subTitle = (sub) => { const t = infoOf(sub.url); if (t && t.title) return t.title; try { return new URL(sub.url).hostname; } catch { return 'Подписка'; } };
   const subGroup = (sub) => (sub.group ? s.groups.find((g) => g.name === sub.group) : null);
   const parentsOf = (sub) => (subGroup(sub) ? s.groups.filter((g) => g.members.includes(sub.group)).map((g) => g.name) : []);
   const liveNames = (sub) => (sub.nodes || []).map((r) => r.node_name).filter((nm) => s.nodes.some((n) => n.name === nm && !n.disabled));
@@ -510,10 +516,59 @@ export default async function (root) {
     syncGroup(sub, refs.map((ref) => ref.node_name));
     return { count: updatedNodes.length, errors };
   }
+  const expireText = (sec) => {
+    const date = new Date(sec * 1000).toLocaleDateString();
+    const days = Math.ceil((sec * 1000 - Date.now()) / 86400000);
+    return days < 0 ? 'истёк ' + date : 'до ' + date + ' (осталось ' + days + ' дн.)';
+  };
+  async function queryInfo(sub) {
+    if (infoBusy.has(sub.url)) return;
+    infoBusy.add(sub.url); drawSubscriptions();
+    try {
+      const r = await post('api/import/info', { url: sub.url, user_agent: sub.user_agent || '' });
+      subInfo.set(sub.url, { info: r.info && Object.keys(r.info).length ? r.info : null, at: Date.now() });
+    } catch (e) { subInfo.set(sub.url, { err: (e && e.message) || 'ошибка', at: Date.now() }); }
+    finally { infoBusy.delete(sub.url); drawSubscriptions(); }
+  }
+  // Остаток у всех подписок; по две за раз, чтобы не заваливать провайдеров запросами.
+  async function queryAllInfo() {
+    const list = [...(s.subscriptions || [])];
+    let next = 0;
+    await Promise.all([0, 1].map(async () => { while (next < list.length) await queryInfo(list[next++]); }));
+  }
+  function infoBlock(sub) {
+    const e = subInfo.get(sub.url);
+    if (infoBusy.has(sub.url)) return h('div', { class: 'subtraffic small mute' }, h('span', { class: 'spin' }), 'Спрашиваю у провайдера…');
+    if (!e) return null;
+    const stamp = h('div', { class: 'small mute' }, 'Запрошено в ' + new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '; в настройки не сохраняется');
+    if (e.err) return h('div', { class: 'subtraffic' }, note('warn', 'Не удалось узнать: ' + e.err), stamp);
+    const i = e.info;
+    if (!i) return h('div', { class: 'subtraffic' }, h('div', { class: 'small mute' }, 'Провайдер не сообщил ни названия, ни трафика, ни срока.'), stamp);
+    const label = (t) => h('span', { class: 'mute' }, t);
+    const rows = [];
+    if (i.title) rows.push(h('div', label('Название: '), h('b', i.title)));
+    if (i.traffic) {
+      const used = (i.upload || 0) + (i.download || 0);
+      if (i.total > 0) {
+        const pct = Math.min(100, used / i.total * 100), left = Math.max(0, i.total - used);
+        rows.push(h('div', label('Трафик: '), 'использовано ', h('b', fmtBytes(used)), ' из ', h('b', fmtBytes(i.total)), ' (' + (pct > 0 && pct < 1 ? '<1' : Math.round(pct)) + '%), осталось ', fmtBytes(left)),
+          h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Использовано трафика', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(pct)) },
+            h('i', { style: 'width:' + pct + '%' + (pct >= 90 ? ';background:var(--err)' : pct >= 75 ? ';background:var(--warn)' : '') })));
+      } else rows.push(h('div', label('Трафик: '), 'использовано ', h('b', fmtBytes(used)), ', лимит не задан'));
+    }
+    if (i.has_expire) rows.push(h('div', label('Срок: '), i.expire ? expireText(i.expire) : 'без ограничения'));
+    if (i.updated) rows.push(h('div', label('Метка провайдера: '), i.updated));
+    if (i.update_hours) rows.push(h('div', label('Обновлять советуют: '), 'раз в ' + i.update_hours + ' ч'));
+    for (const n of i.notes || []) rows.push(h('div', { class: 'small' }, n));
+    if (i.web_page && /^https?:\/\//i.test(i.web_page)) rows.push(h('div', h('a', { href: i.web_page, target: '_blank', rel: 'noopener noreferrer' }, 'Личный кабинет провайдера')));
+    rows.push(stamp);
+    return h('div', { class: 'subtraffic' }, rows);
+  }
   function drawSubscriptions() {
     clear(subscriptionsBox);
     const list = s.subscriptions || [];
     bRefreshSubscriptions.disabled = subscriptionsBusy || list.length === 0;
+    bInfoAll.disabled = list.length === 0 || infoBusy.size > 0;
     bRefreshSubscriptions.textContent = subscriptionsBusy ? 'Обновляю…' : 'Обновить подписки';
     if (!list.length) {
       subscriptionsBox.append(h('p', { class: 'small mute' }, 'Сохранённых подписок пока нет. Вставьте адрес подписки в поле «Добавить».'));
@@ -525,9 +580,11 @@ export default async function (root) {
           h('span', { class: 'badge' }, (sub.nodes || []).length + ' узлов'),
           subGroup(sub) ? h('span', { class: 'badge ok', title: 'Группа с узлами этой подписки; состав обновляется вместе с подпиской' }, 'группа: ' + sub.group) : null,
           parentsOf(sub).length ? h('span', { class: 'badge', title: 'Группа подписки входит в эти группы' }, 'входит в: ' + parentsOf(sub).join(', ')) : null,
-          sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), sub.filter.ports, sub.filter.name].filter(Boolean).join(' · ') }, 'фильтр') : null),
-        h('div', { class: 'suburl mono small mute' }, sub.url)),
+          sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), sub.filter.ports, sub.filter.name, sub.filter.exclude ? 'без: ' + sub.filter.exclude : ''].filter(Boolean).join(' · ') }, 'фильтр') : null),
+        h('div', { class: 'suburl mono small mute' }, sub.url),
+        infoBlock(sub)),
       h('div', { class: 'subact' },
+        h('button', { class: 'btn sm', disabled: infoBusy.has(sub.url), title: 'Спросить у провайдера название подписки, расход трафика и срок. Подписка не обновляется, ничего не сохраняется.', onclick: () => queryInfo(sub) }, infoBusy.has(sub.url) ? 'Спрашиваю…' : 'Остаток'),
         subGroup(sub) ? null : h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Собрать все узлы подписки в одну группу', onclick: () => groupDialog(sub) }, 'Сделать группой…'),
         h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Изменить, какие узлы подписки оставлять', onclick: () => editFilter(sub) }, 'Фильтр…'),
         h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить подписку вместе с её узлами', onclick: () => removeSubscription(i) }, 'Удалить'))))));
@@ -562,6 +619,7 @@ export default async function (root) {
     subscriptionsBusy = true; drawSubscriptions();
     try {
       const result = await post('api/import/url', { url: sub.url, user_agent: sub.user_agent || '' });
+      remember(sub.url, result);
       const all = (result && result.nodes) || [];
       if (!all.length) throw new Error('подписка не содержит распознанных узлов');
       const picked = await pickNodes(all, s.core, TYPE_NAME, sub.filter || null, 'Какие узлы подписки оставлять');
@@ -582,6 +640,7 @@ export default async function (root) {
     try {
       const agent = imp.agent === 'custom' ? imp.custom.trim() : imp.agent;
       const result = await post('api/import/url', { url, user_agent: agent });
+      remember(url, result); // название подписки (если провайдер его сообщил) станет именем группы
       const found = (result && result.nodes) || [];
       showSubscriptionResult(result);
       if (!found.length) { toast('В подписке нет распознанных узлов', 'warn'); return; }
@@ -624,6 +683,7 @@ export default async function (root) {
     for (const sub of list) {
       try {
         const result = await post('api/import/url', { url: sub.url, user_agent: sub.user_agent || '' });
+        remember(sub.url, result);
         const merged = mergeSubscription(sub, result);
         updated += merged.count;
         if (merged.errors.length) failures.push(sub.url + ': пропущено записей: ' + merged.errors.length);
@@ -695,6 +755,8 @@ export default async function (root) {
   };
   const bRefreshSubscriptions = h('button', { class: 'btn' }, 'Обновить подписки');
   bRefreshSubscriptions.onclick = refreshSubscriptions;
+  const bInfoAll = h('button', { class: 'btn', title: 'Спросить у провайдеров остаток трафика и срок. Подписки не обновляются, ничего не сохраняется.' }, 'Остаток трафика');
+  bInfoAll.onclick = queryAllInfo;
   drawSubscriptions();
   update();
 
@@ -704,7 +766,7 @@ export default async function (root) {
         h('button', { type: 'button', class: 'btn', onclick: () => editNode(-1) }, 'Вручную…'), fileIn),
       impRes),
     h('div', { class: 'card', style: 'margin-top:14px' },
-      h('div', { class: 'row', style: 'margin-bottom:10px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Подписки'), bRefreshSubscriptions),
+      h('div', { class: 'row', style: 'margin-bottom:10px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Подписки'), bInfoAll, ' ', bRefreshSubscriptions),
       subscriptionsBox, subscriptionsResult),
     h('div', { class: 'row', style: 'margin:18px 0 8px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Узлы'), count, sortBtn),
     searchBox,

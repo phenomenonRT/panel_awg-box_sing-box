@@ -466,6 +466,7 @@ input.search{width:100%;font:inherit;color:var(--ink);background:var(--surface);
 .subinfo{min-width:0;flex:1}
 .subtitle{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:2px}
 .suburl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.subtraffic{margin-top:6px;display:grid;gap:3px;font-size:13px;min-width:0;overflow-wrap:anywhere}.subtraffic .progress{margin:2px 0 4px;max-width:420px}
 .subact{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .chip{display:inline-flex;gap:6px;align-items:center;padding:4px 10px;background:var(--surface2);border:1px solid var(--line);border-radius:99px;font-size:13px;cursor:pointer}
 .chip:has(input:checked){background:var(--accent-soft);border-color:transparent}
