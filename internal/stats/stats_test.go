@@ -326,3 +326,21 @@ func TestLevelBadWhenEveryNodeIsDown(t *testing.T) {
 		t.Fatalf("level %s", l)
 	}
 }
+
+func TestOldFailureBecomesStale(t *testing.T) {
+	s, c := newTest()
+	s.Check("a", false, 0)
+	s.Check("b", true, 10)
+	if n := find(s.Report(protos, "all", 5), "a"); n.Status != StatusDown {
+		t.Fatalf("%+v", n)
+	}
+	c.add(staleDown + time.Minute)
+	r := s.Report(protos, "all", 5)
+	if n := find(r, "a"); n.Status != StatusStale || r.Summary.Down != 0 || r.Summary.Level != LevelOK {
+		t.Fatalf("устаревший сбой не должен считаться текущим: %+v %+v", n, r.Summary)
+	}
+	s.Check("a", true, 20) // новая проверка проходит — узел снова обычный
+	if n := find(s.Report(protos, "all", 5), "a"); n.Status != StatusOK {
+		t.Fatalf("%+v", n)
+	}
+}

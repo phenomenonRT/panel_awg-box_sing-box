@@ -1035,6 +1035,7 @@ func (s *Server) clash(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			s.noteManualDelay(resp)
 			if resp.StatusCode == http.StatusUnauthorized {
 				resp.StatusCode = http.StatusBadGateway
 				resp.Status = "502 Bad Gateway"

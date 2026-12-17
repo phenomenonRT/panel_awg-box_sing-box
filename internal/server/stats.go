@@ -1,14 +1,19 @@
 package server
 
 import (
+	"bytes"
 	"crypto/subtle"
+	"encoding/json"
+	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"corepanel/internal/stats"
 	"corepanel/internal/store"
+	"corepanel/internal/subs"
 	"corepanel/internal/supervisor"
 )
 
@@ -55,6 +60,7 @@ func (s *Server) statsReport(w http.ResponseWriter, r *http.Request) {
 		"targets":    len(set.ProbeTargets()),
 		"probe_kb":   set.Monitor.KB(),
 		"api_key":    s.St.PanelInfo().APIKeyHash != "",
+		"persist":    subs.InRAM(os.TempDir()),
 		"core":       s.Sup.Status().State,
 	})
 }
@@ -168,5 +174,34 @@ func (s *Server) apiKey(w http.ResponseWriter, r *http.Request) {
 		ok(w, map[string]any{"ok": true})
 	default:
 		fail(w, 400, "action: create или revoke")
+	}
+}
+
+// noteManualDelay записывает в статистику проверку задержки, которую пользователь запустил в интерфейсе
+// («Проверить задержку» на главной и в группах): иначе у узла, который больше никто не проверяет, остаётся
+// старый итог. Ответ клиенту не меняется.
+func (s *Server) noteManualDelay(resp *http.Response) {
+	req := resp.Request
+	if req == nil || req.Method != http.MethodGet || !strings.HasSuffix(req.URL.Path, "/delay") {
+		return
+	}
+	name, found := strings.CutPrefix(strings.TrimSuffix(req.URL.Path, "/delay"), "/proxies/")
+	if !found || name == "" || strings.Contains(name, "/") {
+		return
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(b))
+	if err != nil {
+		return
+	}
+	var v struct {
+		Delay int `json:"delay"`
+	}
+	if resp.StatusCode == http.StatusOK {
+		_ = json.Unmarshal(b, &v)
+		s.Sup.Stats.Check(name, v.Delay > 0, v.Delay)
+	} else if resp.StatusCode == http.StatusGatewayTimeout || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusBadGateway {
+		s.Sup.Stats.Check(name, false, 0) // ядро ответило, что узел не ответил
 	}
 }

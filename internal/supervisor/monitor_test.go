@@ -395,6 +395,7 @@ func TestPollProxiesSeesCoreSwitchesAndFailures(t *testing.T) {
 	set := monitorCore(t, func() []clashConn { return nil }, proxies)
 	sup := &Supervisor{Logs: NewLogBuffer(50), Stats: stats.New()}
 	ms := newMonitorState()
+	ms.started = time.Now().Add(-time.Hour) // начальный отрезок, когда сбои не считаются, прошёл
 	rep := func() stats.Report { return sup.Stats.Report(StatsProtocols(set), "all", 20) }
 
 	sup.pollProxies(context.Background(), set, ms) // первое наблюдение — отправная точка
@@ -494,4 +495,29 @@ func waitScan(t *testing.T, s *Supervisor) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("обход не закончился")
+}
+
+func TestPollProxiesIgnoresFailuresRightAfterCoreStart(t *testing.T) {
+	var mu sync.Mutex
+	hist := true
+	proxies := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		h := "[]"
+		if hist {
+			h = fmt.Sprintf(`[{"time":%q,"delay":80}]`, time.Now().Format(time.RFC3339Nano))
+		}
+		return fmt.Sprintf(`{"proxies":{"auto":{"type":"URLTest","now":"a"},"a":{"type":"VLESS","history":%s}}}`, h)
+	}
+	set := monitorCore(t, func() []clashConn { return nil }, proxies)
+	sup := &Supervisor{Logs: NewLogBuffer(10), Stats: stats.New()}
+	ms := newMonitorState() // ядро только что запущено
+	sup.pollProxies(context.Background(), set, ms)
+	mu.Lock()
+	hist = false
+	mu.Unlock()
+	sup.pollProxies(context.Background(), set, ms)
+	if n := node(sup.Stats.Report(StatsProtocols(set), "all", 5), "a"); n.Fails != 0 || n.Status == stats.StatusDown {
+		t.Fatalf("в первую минуту сбой не считается: %+v", n)
+	}
 }
