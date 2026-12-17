@@ -162,6 +162,11 @@ func (s *Server) Handler() http.Handler {
 	api("POST", "import/info", s.subInfo, true)
 	api("GET", "subs/state", s.subsState, true)
 	api("POST", "subs/refresh", s.subsRefresh, true)
+	api("GET", "stats", s.statsReport, false) // вход или ключ только для чтения: проверяется внутри
+	api("GET", "widget", s.widget, false)
+	api("POST", "stats/reset", s.statsReset, true)
+	api("POST", "stats/scan", s.statsScan, true)
+	api("POST", "apikey", s.apiKey, true)
 	api("POST", "keygen", s.keygen, true)
 	api("GET", "interfaces", s.interfaces, true)
 	api("POST", "interface/restart", s.restartInterface, true)

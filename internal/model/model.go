@@ -42,6 +42,7 @@ type Settings struct {
 
 	Download Download `json:"download"`
 	Recovery Recovery `json:"recovery"` // автовосстановление ядра и системного VPN
+	Monitor  Monitor  `json:"monitor"`  // наблюдение за узлами: статистика и проверка передачи данных
 
 	// Произвольные добавки к итоговому конфигу (глубокое слияние).
 	// Позволяют использовать любую возможность ядра, для которой нет полей в UI.
@@ -930,6 +931,7 @@ func (s *Settings) Validate() []Issue {
 		}
 	}
 	s.validateProxies(add)
+	s.validateMonitor(add)
 	if s.Tun.Enabled {
 		if _, _, err := net.ParseCIDR(s.Tun.Address); err != nil {
 			add("error", "TUN: адрес должен быть в формате CIDR, например 172.19.0.1/30")

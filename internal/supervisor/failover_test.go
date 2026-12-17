@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"corepanel/internal/model"
+	"corepanel/internal/stats"
 )
 
 // failoverCore изображает Clash API ядра с группой из a, b, c и direct. delays: 0 — не отвечает.
@@ -40,7 +41,7 @@ func failoverCore(t *testing.T, typ string, delays map[string]int) func(want, wh
 	set := model.Default()
 	set.General.Controller = strings.TrimPrefix(srv.URL, "http://")
 	g := model.Group{Name: "Proxy", Type: typ, Interval: 30}
-	s := &Supervisor{Logs: NewLogBuffer(10)}
+	s := &Supervisor{Logs: NewLogBuffer(10), Stats: stats.New()}
 	st := &failoverState{}
 	return func(want, what string, change func()) {
 		t.Helper()

@@ -4,6 +4,7 @@ package store
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -48,6 +49,8 @@ type Panel struct {
 	Epoch       string `json:"epoch"` // меняется при включении/выключении входа и обнуляет все сессии
 	// DNSIfacesDone — интерфейсы DNS уже подобраны; повторно не подбираем, чтобы не отменять выбор пользователя.
 	DNSIfacesDone bool `json:"dns_ifaces_done,omitempty"`
+	// APIKeyHash — SHA-256 ключа только для чтения (виджеты, приложения). Сам ключ не хранится: его видно один раз при создании.
+	APIKeyHash string `json:"api_key_hash,omitempty"`
 }
 
 // Open читает настройки из каталога dir (создаёт при отсутствии).
@@ -298,6 +301,28 @@ func (st *Store) SetDNSIfacesDone() error {
 	}
 	st.pnl = &np
 	return nil
+}
+
+// SetAPIKey сохраняет хэш ключа только для чтения; пустая строка отзывает ключ.
+func (st *Store) SetAPIKey(hash string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.pnl == nil {
+		return errors.New("панель не инициализирована")
+	}
+	np := *st.pnl
+	np.APIKeyHash = hash
+	if err := st.savePanelLocked(&np); err != nil {
+		return err
+	}
+	st.pnl = &np
+	return nil
+}
+
+// HashAPIKey — хэш ключа для хранения и сравнения.
+func HashAPIKey(key string) string {
+	h := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(h[:])
 }
 
 // PanelInfo — текущие параметры без пароля.

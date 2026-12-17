@@ -49,9 +49,18 @@ type plan struct {
 	setIdx   map[string]int
 	rules    []prule
 	dnsRules []prule
+	// skipped — узлы, для которых генератор не смог собрать выход (тип не поддерживается)
+	skipped map[string]bool
 }
 
 func (p *plan) warn(f string, a ...any) { p.warnings = append(p.warnings, fmt.Sprintf(f, a...)) }
+
+func (p *plan) skip(name string) {
+	if p.skipped == nil {
+		p.skipped = map[string]bool{}
+	}
+	p.skipped[name] = true
+}
 
 // formatFits говорит, понимает ли ядро набор в этом формате: srs и json читает само, обычный
 // текстовый список панель сама превращает в локальный JSON (пакет rulesets).

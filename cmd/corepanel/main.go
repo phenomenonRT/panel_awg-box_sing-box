@@ -172,6 +172,21 @@ func run(args []string) {
 		}()
 	}
 	srv.Subs = subsMgr
+
+	// Статистика узлов живёт в памяти; чтобы пережить перезапуск панели, её снимок лежит в каталоге в ОЗУ.
+	// Если /tmp не в оперативной памяти, снимок не пишется: частая запись изнашивала бы флеш.
+	statsDir := filepath.Join(os.TempDir(), "corepanel")
+	statsFile := filepath.Join(statsDir, "stats.json")
+	saveStats := func() {}
+	if subs.InRAM(os.TempDir()) {
+		_ = sup.Stats.Load(statsFile)
+		saveStats = func() { _ = sup.Stats.Save(statsFile) }
+		go func() {
+			for range time.Tick(5 * time.Minute) {
+				saveStats()
+			}
+		}()
+	}
 	subsMgr.Restore()
 
 	// ядро, пережившее перезапуск панели, подхватываем; второе запускать не нужно
@@ -200,6 +215,7 @@ func run(args []string) {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
+	saveStats()
 	_ = sup.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
