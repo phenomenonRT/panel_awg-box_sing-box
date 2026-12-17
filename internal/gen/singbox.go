@@ -37,9 +37,10 @@ func Singbox(s *model.Settings) (*Result, error) {
 		root.Set("dns", sbDNSBasic(s, p))
 	}
 
-	root.Set("inbounds", sbInbounds(s))
+	root.Set("inbounds", nil) // место в конфиге; список собирается после узлов: проверочным входам нужно знать, какие узлы ядро получит
 
 	outbounds, endpoints := sbOutbounds(s, p)
+	root.Set("inbounds", sbInbounds(s, p))
 	root.Set("outbounds", outbounds)
 	if len(endpoints) > 0 {
 		root.Set("endpoints", endpoints)
@@ -350,7 +351,7 @@ func dnsInTag(i int) string {
 // proxyTag — тег входящего дополнительного прокси по его месту в списке.
 func proxyTag(i int) string { return fmt.Sprintf("proxy-in-%d", i+1) }
 
-func sbInbounds(s *model.Settings) []any {
+func sbInbounds(s *model.Settings, p *plan) []any {
 	var in []any
 	l := listen(s)
 	if s.Inbounds.MixedPort > 0 {
@@ -369,6 +370,9 @@ func sbInbounds(s *model.Settings) []any {
 			o.Set("users", []any{NewO().Set("username", p.Username).Set("password", p.Password)})
 		}
 		in = append(in, o)
+	}
+	for _, pr := range probeList(s, p) {
+		in = append(in, NewO().Set("type", "mixed").Set("tag", pr.tag).Set("listen", "127.0.0.1").Set("listen_port", pr.port))
 	}
 	if s.Firewall.Mode == "redirect" && s.Inbounds.RedirPort > 0 {
 		in = append(in, NewO().Set("type", "redirect").Set("tag", "redirect-in").Set("listen", "0.0.0.0").Set("listen_port", s.Inbounds.RedirPort))
@@ -686,6 +690,7 @@ func sbNode(s *model.Settings, p *plan, n model.Node) *O {
 		o.Set("type", "direct")
 	default:
 		p.warn("узел «%s»: тип «%s» не поддерживается генератором", n.Name, n.Type)
+		p.skip(n.Name)
 		return nil
 	}
 	sbDial(o, s, n)
@@ -809,6 +814,12 @@ func sbRoute(s *model.Settings, p *plan) *O {
 			m.Set("action", "route").Set("outbound", px.Outbound)
 		}
 		rules = append(rules, m)
+	}
+	// Проверочные входы: через них панель скачивает небольшой файл ровно через один узел (см. раздел «Наблюдение»).
+	for _, pr := range probeList(s, p) {
+		if known[pr.node] {
+			rules = append(rules, NewO().Set("inbound", []string{pr.tag}).Set("action", "route").Set("outbound", pr.node))
+		}
 	}
 	// Загрузки самой панели (наборы правил, обновления) идут на mixed-порт ядра; без правила они попали бы
 	// под Final. Если выбрано «Скачивать наборы правил через» — отправляем адреса источников туда же.

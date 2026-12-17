@@ -58,6 +58,35 @@ export async function validate() {
 }
 export const hasErrors = () => S.issues.some((i) => i.level === 'error');
 
+// Подписки в ОЗУ ведёт сервер: он сам скачивает их при запуске и по расписанию, а правки страницы к их узлам не
+// применяются. Поэтому после сохранения и после обновления берём у него актуальные узлы, группу и связи. Это не правка:
+// если до этого настройки были сохранены, они такими и остаются.
+export async function syncRam() {
+  const mine = (S.settings && S.settings.subscriptions || []).filter((x) => x.ram);
+  if (!mine.length) return;
+  const clean = JSON.stringify(S.settings) === S.saved;
+  const r = await get('api/settings');
+  const srv = normalize((r && r.settings) || r);
+  const s = S.settings;
+  for (const sub of mine) {
+    const from = (srv.subscriptions || []).find((x) => x.url === sub.url && x.ram);
+    if (!from) continue;
+    const old = new Set([...(sub.nodes || []), ...(from.nodes || [])].map((x) => x.node_name));
+    const fresh = new Map((srv.nodes || []).filter((n) => (from.nodes || []).some((x) => x.node_name === n.name)).map((n) => [n.name, n]));
+    s.nodes = [...s.nodes.filter((n) => !old.has(n.name)), ...(from.nodes || []).map((x) => fresh.get(x.node_name)).filter(Boolean)];
+    sub.nodes = from.nodes || [];
+    const g = s.groups.find((x) => x.name === sub.group);
+    if (g) {
+      const gs = (srv.groups || []).find((x) => x.name === sub.group);
+      const names = new Set(sub.nodes.map((x) => x.node_name));
+      g.members = [...g.members.filter((m) => !old.has(m) || names.has(m)), ...(gs ? gs.members : []).filter((m) => names.has(m) && !g.members.includes(m))];
+      if (g.default && !g.members.includes(g.default)) g.default = g.members[0] || '';
+    }
+  }
+  if (clean) S.saved = JSON.stringify(S.settings);
+  emit();
+}
+
 // Возвращает {saved, applied}. Бросает исключение при ошибке сети/сервера.
 export async function save(apply) {
   S.busy = true; emit();
@@ -68,6 +97,7 @@ export async function save(apply) {
     const r = await put('api/settings', S.settings);
     if (r && r.issues && r.issues.length) S.issues = r.issues;
     S.saved = JSON.stringify(S.settings);
+    await syncRam().catch(() => {});
     S.needApply = true;
     let applied = false;
     if (apply && !hasErrors()) {

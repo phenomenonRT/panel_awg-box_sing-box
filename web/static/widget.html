@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101418">
+<link rel="manifest" href="widget.webmanifest">
+<title>corepanel: статус</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#14181d;--mute:#5d6975;--ok:#1b8a4b;--warn:#b7791f;--bad:#c53030;--line:#d9dee3}
+@media (prefers-color-scheme:dark){:root{--bg:#101418;--card:#181d23;--ink:#e8ecf0;--mute:#98a3ae;--ok:#48c17a;--warn:#e0a84a;--bad:#f06a6a;--line:#2b333b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;padding:16px;max-width:520px;margin-inline:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.big{font-size:22px;font-weight:700}
+.ok .big{color:var(--ok)}.warn .big{color:var(--warn)}.bad .big{color:var(--bad)}
+.mute{color:var(--mute);font-size:13px}
+.row{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row b{overflow-wrap:anywhere}
+.k{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;text-align:center}
+.k div{background:var(--bg);border-radius:10px;padding:8px 4px}.k b{display:block;font-size:20px}.k span{font-size:11px;color:var(--mute)}
+input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="app"><div class="card mute">Загрузка…</div></div>
+<script src="widget.js"></script>
+</body>
+</html>

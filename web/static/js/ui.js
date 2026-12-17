@@ -97,6 +97,10 @@ export const fire = (o) => { editHook(); if (o && o.onchange) o.onchange(); };
 export function help(text) {
   return h('span', { class: 'help', tabindex: '0', role: 'img', 'aria-label': text, 'data-tip': text }, '?');
 }
+// Раскрывающееся пояснение «зачем это нужно» для сложных функций: свёрнуто, пока не понадобится.
+export function why(title, ...body) {
+  return h('details', { class: 'why' }, h('summary', { class: 'small' }, title), h('div', { class: 'whybody' }, body));
+}
 export function field(label, control, tip) {
   return h('label', { class: 'field' }, h('span', { class: 'lbl' }, label, tip ? help(tip) : null), control);
 }

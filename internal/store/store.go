@@ -2,7 +2,9 @@
 package store
 
 import (
+	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -47,6 +49,8 @@ type Panel struct {
 	Epoch       string `json:"epoch"` // меняется при включении/выключении входа и обнуляет все сессии
 	// DNSIfacesDone — интерфейсы DNS уже подобраны; повторно не подбираем, чтобы не отменять выбор пользователя.
 	DNSIfacesDone bool `json:"dns_ifaces_done,omitempty"`
+	// APIKeyHash — SHA-256 ключа только для чтения (виджеты, приложения). Сам ключ не хранится: его видно один раз при создании.
+	APIKeyHash string `json:"api_key_hash,omitempty"`
 }
 
 // Open читает настройки из каталога dir (создаёт при отсутствии).
@@ -77,6 +81,8 @@ func Open(dir string) (*Store, error) {
 		st.fresh = true
 	}
 	set.Normalize()
+	// Узлов подписок в ОЗУ на диске нет (там остались только их имена): ставим заглушки, пока подписка не скачана.
+	set.AddPlaceholders()
 	st.set = set
 
 	ppath := filepath.Join(dir, "panel.json")
@@ -122,23 +128,66 @@ func clone(s *model.Settings) *model.Settings {
 }
 
 // Set сохраняет настройки (предыдущая версия остаётся в settings.json.bak).
+//
+// Узлы подписок в ОЗУ (Subscription.RAM) на диск не попадают: в файл идёт урезанная копия (Persistable), а в памяти
+// узлы остаются. Эти узлы ведёт сервер, поэтому присланные страницей версии заменяются хранящимися в памяти
+// (иначе страница, открытая до загрузки подписки, затёрла бы свежие узлы заглушками).
 func (st *Store) Set(s *model.Settings) error {
 	s = clone(s)
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	b, err := json.MarshalIndent(s, "", "  ")
+	s.ReplaceRAMNodes(st.set)
+	b, err := json.MarshalIndent(s.Persistable(), "", "  ")
 	if err != nil {
 		return err
 	}
 	path := filepath.Join(st.dir, "settings.json")
 	// копию делаем только из целого файла: иначе испорченный файл затёр бы последнюю хорошую копию
 	if old, err := os.ReadFile(path); err == nil && json.Valid(old) {
-		_ = writeFile(path+".bak", old)
+		if bak, ok := scrubBackup(old, s); ok {
+			_ = writeFile(path+".bak", bak)
+		}
 	}
 	if err := writeFile(path, b); err != nil {
 		return err
 	}
 	st.set, st.fresh = s, false
+	return nil
+}
+
+// scrubBackup готовит содержимое settings.json.bak. Если подписку только что перевели в ОЗУ, в прежнем файле её узлы ещё
+// лежат на диске — их нужно убрать и из копии, иначе «только в ОЗУ» было бы неправдой до следующего сохранения.
+func scrubBackup(old []byte, next *model.Settings) ([]byte, bool) {
+	var ramURLs []string
+	for _, sub := range next.Subscriptions {
+		if sub.RAM {
+			ramURLs = append(ramURLs, sub.URL)
+		}
+	}
+	if len(ramURLs) == 0 && !bytes.Contains(old, []byte(`"ram"`)) {
+		return old, true
+	}
+	prev := model.Default()
+	if err := json.Unmarshal(old, prev); err != nil {
+		return nil, false // не разобрать — лучше остаться без копии, чем оставить на диске узлы
+	}
+	b, err := json.MarshalIndent(prev.Persistable(ramURLs...), "", "  ")
+	if err != nil {
+		return nil, false
+	}
+	return b, true
+}
+
+// Update меняет настройки только в памяти и на диск ничего не пишет: так панель подставляет узлы подписок в ОЗУ,
+// скачанные при запуске или по расписанию. Изменение не переживёт перезапуск, и это то, что нужно.
+func (st *Store) Update(fn func(*model.Settings) error) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	c := clone(st.set)
+	if err := fn(c); err != nil {
+		return err
+	}
+	st.set = c
 	return nil
 }
 
@@ -252,6 +301,28 @@ func (st *Store) SetDNSIfacesDone() error {
 	}
 	st.pnl = &np
 	return nil
+}
+
+// SetAPIKey сохраняет хэш ключа только для чтения; пустая строка отзывает ключ.
+func (st *Store) SetAPIKey(hash string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.pnl == nil {
+		return errors.New("панель не инициализирована")
+	}
+	np := *st.pnl
+	np.APIKeyHash = hash
+	if err := st.savePanelLocked(&np); err != nil {
+		return err
+	}
+	st.pnl = &np
+	return nil
+}
+
+// HashAPIKey — хэш ключа для хранения и сравнения.
+func HashAPIKey(key string) string {
+	h := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(h[:])
 }
 
 // PanelInfo — текущие параметры без пароля.

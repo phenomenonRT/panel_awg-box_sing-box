@@ -14,7 +14,7 @@ func TestProxyInbounds(t *testing.T) {
 		{Name: "b", Type: "http", Port: 1081},
 		{Name: "c", Type: "mixed", Port: 1082, Disabled: true},
 	}
-	b, err := json.Marshal(sbInbounds(s))
+	b, err := json.Marshal(sbInbounds(s, nil))
 	if err != nil {
 		t.Fatal(err)
 	}

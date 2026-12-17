@@ -1,0 +1,199 @@
+package model
+
+import (
+	"net"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Monitor — наблюдение за узлами. Статистика сбоев и переключений идёт всегда и ничего не стоит;
+// здесь настраивается то, что создаёт дополнительную нагрузку или трафик.
+type Monitor struct {
+	// StallOff выключает слежение за живыми соединениями (по умолчанию оно включено): узел, через который
+	// несколько соединений подряд отправляют запросы, но ничего не получают, считается «пинг есть, данных нет».
+	StallOff bool `json:"stall_off,omitempty"`
+	// DataCheck — проверять передачу данных: через каждый узел из групп панель время от времени
+	// скачивает небольшой файл. Это единственный способ найти узел, у которого пинг в порядке, а данные не идут.
+	DataCheck bool `json:"data_check,omitempty"`
+	// ProbeURL — откуда скачивать; «{bytes}» заменяется размером. Пусто — стандартный адрес.
+	ProbeURL string `json:"probe_url,omitempty"`
+	// ProbeKB — сколько килобайт скачивать за одну проверку (0 = 256).
+	ProbeKB int `json:"probe_kb,omitempty"`
+	// ProbeMinutes — как часто перепроверять текущий узел групп и узлы с отметкой (0 = 15).
+	ProbeMinutes int `json:"probe_minutes,omitempty"`
+	// ProbePort — первый из локальных портов проверки (0 = 19100); для каждого узла нужен свой порт подряд.
+	ProbePort int `json:"probe_port,omitempty"`
+	// SuspectMinutes — сколько группа не возвращается на узел, пойманный на «пинг есть, данных нет» (0 = 30).
+	SuspectMinutes int `json:"suspect_minutes,omitempty"`
+}
+
+const (
+	DefaultProbeURL       = "https://speed.cloudflare.com/__down?bytes={bytes}"
+	DefaultProbeKB        = 256
+	MinProbeKB            = 32
+	MaxProbeKB            = 4096
+	DefaultProbeMinutes   = 15
+	MinProbeMinutes       = 5
+	MaxProbeMinutes       = 1440
+	DefaultProbePort      = 19100
+	DefaultSuspectMinutes = 30
+	MinSuspectMinutes     = 5
+	MaxSuspectMinutes     = 1440
+	// MaxProbeTargets — сколько узлов можно проверять передачей данных: на каждый открывается свой локальный порт.
+	MaxProbeTargets = 40
+)
+
+// KB — размер загрузки за проверку.
+func (m Monitor) KB() int {
+	if m.ProbeKB <= 0 {
+		return DefaultProbeKB
+	}
+	return min(max(m.ProbeKB, MinProbeKB), MaxProbeKB)
+}
+
+// ProbeEvery — как часто перепроверять передачу данных у текущих узлов.
+func (m Monitor) ProbeEvery() time.Duration {
+	v := m.ProbeMinutes
+	if v <= 0 {
+		v = DefaultProbeMinutes
+	}
+	return time.Duration(min(max(v, MinProbeMinutes), MaxProbeMinutes)) * time.Minute
+}
+
+// SuspectTTL — срок отметки «пинг есть, данных нет».
+func (m Monitor) SuspectTTL() time.Duration {
+	v := m.SuspectMinutes
+	if v <= 0 {
+		v = DefaultSuspectMinutes
+	}
+	return time.Duration(min(max(v, MinSuspectMinutes), MaxSuspectMinutes)) * time.Minute
+}
+
+// PortBase — первый порт проверки.
+func (m Monitor) PortBase() int {
+	if m.ProbePort <= 0 {
+		return DefaultProbePort
+	}
+	return m.ProbePort
+}
+
+// URL — адрес загрузки и сколько байт ожидать. Если в адресе нет «{bytes}», размер задаёт сам файл,
+// и ждать надо не больше размера, объявленного сервером (want = 0 — читать, сколько отдадут, не больше KB).
+func (m Monitor) URL() (u string, want int, sized bool) {
+	u = strings.TrimSpace(m.ProbeURL)
+	if u == "" {
+		u = DefaultProbeURL
+	}
+	want = m.KB() * 1024
+	if strings.Contains(u, "{bytes}") {
+		return strings.ReplaceAll(u, "{bytes}", strconv.Itoa(want)), want, true
+	}
+	return u, want, false
+}
+
+// ProbeTargets — узлы, через которые проверяется передача данных, в порядке портов: сначала прямые участники
+// групп «быстрый до сбоя», затем остальных групп. Пусто, пока проверка выключена.
+func (s *Settings) ProbeTargets() []string {
+	if !s.Monitor.DataCheck {
+		return nil
+	}
+	active := map[string]bool{}
+	for _, n := range s.Nodes {
+		if !n.Disabled && !n.Offline {
+			active[n.Name] = true
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	add := func(g Group) {
+		for _, m := range g.Members {
+			if active[m] && !seen[m] && len(out) < MaxProbeTargets {
+				seen[m] = true
+				out = append(out, m)
+			}
+		}
+	}
+	for _, g := range s.Groups {
+		if g.Type == "failover" || g.Type == "failover_reserve" {
+			add(g)
+		}
+	}
+	for _, g := range s.Groups {
+		if g.Type != "failover" && g.Type != "failover_reserve" {
+			add(g)
+		}
+	}
+	return out
+}
+
+// ProbePort — порт проверки узла; 0, если узел не проверяется.
+func (s *Settings) ProbePort(node string) int {
+	for i, n := range s.ProbeTargets() {
+		if n == node {
+			return s.Monitor.PortBase() + i
+		}
+	}
+	return 0
+}
+
+// validateMonitor проверяет настройки наблюдения.
+func (s *Settings) validateMonitor(add func(level, f string, a ...any)) {
+	m := s.Monitor
+	if m.ProbeKB != 0 && (m.ProbeKB < MinProbeKB || m.ProbeKB > MaxProbeKB) {
+		add("error", "наблюдение: размер проверки должен быть от %d до %d КБ", MinProbeKB, MaxProbeKB)
+	}
+	if m.ProbeMinutes != 0 && (m.ProbeMinutes < MinProbeMinutes || m.ProbeMinutes > MaxProbeMinutes) {
+		add("error", "наблюдение: период проверки передачи данных должен быть от %d до %d минут", MinProbeMinutes, MaxProbeMinutes)
+	}
+	if m.SuspectMinutes != 0 && (m.SuspectMinutes < MinSuspectMinutes || m.SuspectMinutes > MaxSuspectMinutes) {
+		add("error", "наблюдение: срок отметки узла должен быть от %d до %d минут", MinSuspectMinutes, MaxSuspectMinutes)
+	}
+	if u := strings.TrimSpace(m.ProbeURL); u != "" {
+		pu, err := url.Parse(strings.ReplaceAll(u, "{bytes}", "1"))
+		if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Host == "" {
+			add("error", "наблюдение: адрес проверки должен начинаться с http:// или https://")
+		}
+	}
+	if !m.DataCheck {
+		return
+	}
+	targets := s.ProbeTargets()
+	if len(targets) == 0 {
+		add("warn", "наблюдение: проверять передачу данных пока нечего — в группах нет включённых узлов")
+		return
+	}
+	base := m.PortBase()
+	if base < 1024 || base+len(targets) > 65535 {
+		add("error", "наблюдение: первый порт проверки должен быть от 1024 до %d", 65535-len(targets))
+		return
+	}
+	used := map[int]string{}
+	for what, p := range map[string]int{"mixed": s.Inbounds.MixedPort, "redirect": s.Inbounds.RedirPort, "tproxy": s.Inbounds.TProxyPort} {
+		if p > 0 {
+			used[p] = what
+		}
+	}
+	for what, addr := range map[string]string{"Clash API": s.General.Controller, "DNS": s.DNS.Listen} {
+		if _, ps, err := net.SplitHostPort(addr); err == nil {
+			if p, err := strconv.Atoi(ps); err == nil && (what != "DNS" || s.DNS.Enabled) {
+				used[p] = what
+			}
+		}
+	}
+	for _, p := range s.Proxies {
+		if !p.Disabled && p.Port > 0 {
+			used[p.Port] = "прокси «" + p.Name + "»"
+		}
+	}
+	for i := range targets {
+		if other := used[base+i]; other != "" {
+			add("error", "наблюдение: порт проверки %d уже занят (%s): выберите другой первый порт проверки", base+i, other)
+			return
+		}
+	}
+	if len(targets) == MaxProbeTargets {
+		add("warn", "наблюдение: передача данных проверяется только у первых %d узлов групп", MaxProbeTargets)
+	}
+}

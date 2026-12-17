@@ -18,11 +18,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"corepanel/internal/model"
+	"corepanel/internal/stats"
 )
 
 // failoverRetry — повтор, пока ядро не отвечает или ни один узел не прошёл проверку.
@@ -31,11 +33,18 @@ const failoverRetry = 5 * time.Second
 // failoverParallel — сколько узлов проверять одновременно (роутеры слабые).
 const failoverParallel = 4
 
+// maxVerify — у скольких кандидатов за один выбор проверять передачу данных: каждая неудачная проверка
+// длится до probeTimeout, а пока выбор не сделан, пользователь сидит без связи.
+const maxVerify = 4
+
 type failoverState struct {
-	picked  bool            // первый выбор после запуска ядра сделан
-	allDown bool            // о недоступности всех узлов уже написано в журнал
-	reserve map[string]bool // упавшие во время работы (только failover_reserve)
-	next    time.Time
+	picked    bool            // первый выбор после запуска ядра сделан
+	allDown   bool            // о недоступности всех узлов уже написано в журнал
+	reserve   map[string]bool // упавшие во время работы (только failover_reserve)
+	next      time.Time
+	lastProbe time.Time // когда в последний раз проверялась передача данных у текущего узла
+	kicked    string    // текущий узел, из-за отметки «данные не идут» которого проверка уже внеочередная
+	noted     time.Time // когда в последний раз писали, что адрес проверки, похоже, недоступен
 }
 
 func (s *Supervisor) watchFailover(done <-chan struct{}) {
@@ -71,7 +80,11 @@ func (s *Supervisor) watchFailover(done <-chan struct{}) {
 				states[g.Name] = st
 			}
 			if time.Now().Before(st.next) {
-				continue
+				// узел, пойманный на «пинг есть, данных нет», не ждёт очередного срока проверки
+				cur := s.Stats.Current(g.Name)
+				if cur == "" || cur == st.kicked || !s.Stats.IsSuspect(cur) {
+					continue
+				}
 			}
 			wait := s.failoverStep(ctx, set, g, st)
 			st.next = time.Now().Add(wait)
@@ -104,16 +117,39 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 	}
 
 	// на «direct» не задерживаемся: он отвечает всегда, а нужен только пока лежат все узлы
+	why := "" // почему текущий узел надо менять (stats.Why*)
 	if st.picked && group.Now != "" && group.Now != "direct" {
-		// одна потерянная проверка — ещё не сбой
-		for range 2 {
-			if _, err := clashDelay(ctx, set, group.Now, testURL, timeout); err == nil {
-				delete(st.reserve, group.Now)
-				st.allDown = false
+		switch {
+		case s.Stats.IsSuspect(group.Now):
+			st.kicked = group.Now
+			why = stats.WhyNoData
+		default:
+			// одна потерянная проверка — ещё не сбой
+			ok, delay := false, 0
+			for range 2 {
+				if d, err := clashDelay(ctx, set, group.Now, testURL, timeout); err == nil {
+					ok, delay = true, d
+					break
+				}
+			}
+			if ctx.Err() != nil {
 				return interval
 			}
+			s.Stats.Check(group.Now, ok, delay)
+			switch {
+			case !ok:
+				why = stats.WhyDown
+			case s.dataCheckDue(set, st, group.Now) && !s.currentMoves(ctx, set, st, group.Now):
+				why = stats.WhyNoData
+			}
 		}
-		if g.Type == "failover_reserve" && ctx.Err() == nil {
+		if why == "" {
+			delete(st.reserve, group.Now)
+			st.allDown = false
+			s.Stats.SetGroup(g.Name, g.Type, group.Now, reserveNames(g, st))
+			return interval
+		}
+		if why == stats.WhyDown && g.Type == "failover_reserve" && ctx.Err() == nil {
 			if st.reserve == nil {
 				st.reserve = map[string]bool{}
 			}
@@ -121,48 +157,127 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		}
 	}
 
-	best, delay, fromReserve := pickMember(ctx, set, group.All, group.Now, st.reserve, testURL, timeout)
+	skip := map[string]bool{} // куда без нужды не возвращаемся
+	if g.Type == "failover_reserve" {
+		for n := range st.reserve {
+			skip[n] = true
+		}
+	}
+	for _, n := range s.Stats.Suspects() {
+		skip[n] = true
+	}
+	var verify func(context.Context, string) verdict
+	errs := map[string]string{}
+	if set.Monitor.DataCheck {
+		verify = func(ctx context.Context, name string) verdict {
+			r := s.probe(ctx, set, name)
+			switch {
+			case r.Skipped:
+				return vSkip
+			case r.OK:
+				return vPass
+			}
+			errs[name] = r.Err
+			return vFail
+		}
+	}
+	p := pickMember(ctx, set, group.All, group.Now, skip, testURL, timeout, verify, s.Stats.Check)
 	if ctx.Err() != nil {
 		return interval
 	}
-	if best == "" {
+	if p.inconclusive && time.Since(st.noted) > time.Hour {
+		st.noted = time.Now()
+		s.Logs.Add(fmt.Sprintf("[panel] группа %s: проверка передачи данных не прошла ни у одного узла — похоже, недоступен адрес проверки; узел выбран по пингу", g.Name))
+	}
+	for _, n := range p.rejected {
+		s.markNoData(set, n, errs[n])
+	}
+	if p.name == "" {
 		if !st.allDown {
 			s.Logs.Add(fmt.Sprintf("[panel] группа %s: ни один узел не отвечает, повторяю проверку", g.Name))
 			st.allDown = true
 		}
 		return failoverRetry
 	}
-	if best != group.Now {
-		if err := clashCall(ctx, set, http.MethodPut, g.Name, "", nil, map[string]string{"name": best}, nil); err != nil {
-			s.Logs.Add(fmt.Sprintf("[panel] группа %s: не удалось переключить на %s: %v", g.Name, best, err))
+	if p.verified {
+		st.lastProbe = time.Now()
+		s.Stats.ClearSuspect(p.name)
+	}
+	if p.name != group.Now {
+		if err := clashCall(ctx, set, http.MethodPut, g.Name, "", nil, map[string]string{"name": p.name}, nil); err != nil {
+			s.Logs.Add(fmt.Sprintf("[panel] группа %s: не удалось переключить на %s: %v", g.Name, p.name, err))
 			return failoverRetry
 		}
-		why := "самый быстрый после запуска"
+		reason, code := "самый быстрый после запуска", stats.WhyStart
 		switch {
-		case fromReserve:
-			why = "других рабочих нет, взят из резерва"
+		case p.tier > 0:
+			reason, code = "других рабочих нет, взят узел из резерва", stats.WhyReserve
 		case st.picked && group.Now == "direct":
-			why = "узел снова отвечает"
+			reason, code = "узел снова отвечает", stats.WhyRecovered
+		case st.picked && why == stats.WhyNoData:
+			reason, code = "узел "+group.Now+": пинг есть, а данные не идут", stats.WhyNoData
 		case st.picked:
-			why = "узел " + group.Now + " не отвечает"
+			reason, code = "узел "+group.Now+" не отвечает", stats.WhyDown
 		}
-		s.Logs.Add(fmt.Sprintf("[panel] группа %s: выбран узел %s (%d мс) — %s", g.Name, best, delay, why))
+		s.Logs.Add(fmt.Sprintf("[panel] группа %s: выбран узел %s (%d мс) — %s", g.Name, p.name, p.delay, reason))
+		s.Stats.Switch(g.Name, group.Now, p.name, code)
 	}
-	delete(st.reserve, best)
+	delete(st.reserve, p.name)
 	st.picked, st.allDown = true, false
+	s.Stats.SetGroup(g.Name, g.Type, p.name, reserveNames(g, st))
 	return interval
+}
+
+// reserveNames — резерв группы для отчёта.
+func reserveNames(g model.Group, st *failoverState) []string {
+	if g.Type != "failover_reserve" {
+		return nil
+	}
+	out := make([]string, 0, len(st.reserve))
+	for n := range st.reserve {
+		out = append(out, n)
+	}
+	return out
+}
+
+// verdict — итог проверки передачи данных у кандидата.
+type verdict int
+
+const (
+	vPass verdict = iota // данные идут
+	vSkip                // проверить нельзя (проверка выключена для узла или ядро без проверочного входа)
+	vFail                // пинг есть, данные не идут
+)
+
+// ranked — узел, ответивший на проверку задержки.
+type ranked struct {
+	name  string
+	delay int
+}
+
+// pick — итог выбора узла в группе.
+type pick struct {
+	name         string
+	delay        int
+	tier         int      // 0 — обычный узел, 1 — из резерва или с отметкой, 2 — текущий узел
+	verified     bool     // данные через выбранный узел проверены и идут
+	rejected     []string // узлы, у которых пинг есть, а данные не идут
+	inconclusive bool     // не прошёл ни один: скорее всего, недоступен сам адрес проверки
 }
 
 // pickMember выбирает узел по очереди: сначала из не падавших, затем из резерва, затем текущий
 // (вдруг поднялся) и только потом «direct» — он всегда быстрее VPN и годится лишь как запасной.
-func pickMember(ctx context.Context, set *model.Settings, members []string, now string, reserve map[string]bool, testURL string, timeout int) (name string, delay int, fromReserve bool) {
+// Внутри очереди берётся самый быстрый; если включена проверка передачи данных (verify), то самый
+// быстрый из тех, у кого данные действительно идут. rec получает итог каждой проверки задержки.
+func pickMember(ctx context.Context, set *model.Settings, members []string, now string, skip map[string]bool, testURL string, timeout int,
+	verify func(context.Context, string) verdict, rec func(name string, ok bool, delay int)) pick {
 	var fresh, held, current []string
 	direct := false
 	for _, m := range members {
 		switch {
 		case m == "direct":
 			direct = true
-		case !reserve[m]:
+		case !skip[m]:
 			fresh = append(fresh, m)
 		case m != now:
 			held = append(held, m)
@@ -170,26 +285,56 @@ func pickMember(ctx context.Context, set *model.Settings, members []string, now 
 			current = append(current, m)
 		}
 	}
+	var (
+		first    *ranked // лучший по пингу из всех ответивших: на него откатываемся, когда проверка данных ничего не дала
+		firstTie int
+		failed   []string
+		tried    int
+	)
 	for i, tier := range [][]string{fresh, held, current} {
-		if best, d := fastestMember(ctx, set, tier, testURL, timeout); best != "" {
-			return best, d, i > 0
+		for _, r := range rankMembers(ctx, set, tier, testURL, timeout, rec) {
+			if first == nil {
+				c := r
+				first, firstTie = &c, i
+			}
+			if verify == nil || tried >= maxVerify {
+				return pick{name: r.name, delay: r.delay, tier: i, rejected: failed}
+			}
+			tried++
+			switch verify(ctx, r.name) {
+			case vPass:
+				return pick{name: r.name, delay: r.delay, tier: i, verified: true, rejected: failed}
+			case vSkip:
+				return pick{name: r.name, delay: r.delay, tier: i, rejected: failed}
+			}
+			failed = append(failed, r.name)
 		}
+	}
+	if len(failed) >= 2 { // отвергнуты все: надёжнее считать неисправным адрес проверки, а не все узлы сразу
+		return pick{name: first.name, delay: first.delay, tier: firstTie, inconclusive: true}
+	}
+	if direct && len(failed) == 1 && ctx.Err() == nil { // единственный узел не передаёт данные — лучше direct, чем тупик
+		if d, err := clashDelay(ctx, set, "direct", testURL, timeout); err == nil {
+			return pick{name: "direct", delay: d, rejected: failed}
+		}
+	}
+	if first != nil {
+		return pick{name: first.name, delay: first.delay, tier: firstTie, rejected: failed}
 	}
 	if direct {
 		if d, err := clashDelay(ctx, set, "direct", testURL, timeout); err == nil {
-			return "direct", d, false
+			return pick{name: "direct", delay: d}
 		}
 	}
-	return "", 0, false
+	return pick{}
 }
 
-// fastestMember — отвечающий участник с наименьшей задержкой.
-func fastestMember(ctx context.Context, set *model.Settings, members []string, testURL string, timeout int) (string, int) {
+// rankMembers — отвечающие участники по возрастанию задержки.
+func rankMembers(ctx context.Context, set *model.Settings, members []string, testURL string, timeout int, rec func(string, bool, int)) []ranked {
 	var (
-		mu        sync.Mutex
-		wg        sync.WaitGroup
-		best      string
-		bestDelay int
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		out []ranked
 	)
 	slots := make(chan struct{}, failoverParallel)
 	for _, m := range members {
@@ -198,18 +343,68 @@ func fastestMember(ctx context.Context, set *model.Settings, members []string, t
 		go func() {
 			defer func() { <-slots; wg.Done() }()
 			d, err := clashDelay(ctx, set, m, testURL, timeout)
+			if ctx.Err() != nil {
+				return // остановка ядра, а не сбой узла
+			}
+			if rec != nil {
+				rec(m, err == nil, d)
+			}
 			if err != nil {
 				return
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if best == "" || d < bestDelay {
-				best, bestDelay = m, d
-			}
+			out = append(out, ranked{m, d})
 		}()
 	}
 	wg.Wait()
-	return best, bestDelay
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].delay != out[j].delay {
+			return out[i].delay < out[j].delay
+		}
+		return out[i].name < out[j].name
+	})
+	return out
+}
+
+// probe проверяет передачу данных через узел и записывает итог в статистику.
+func (s *Supervisor) probe(ctx context.Context, set *model.Settings, node string) probeResult {
+	r := dataProbe(ctx, set, node)
+	if !r.Skipped && ctx.Err() == nil {
+		s.Stats.Probe(node, r.ProbeResult)
+	}
+	return r
+}
+
+// dataCheckDue: пора ли перепроверить передачу данных у текущего узла.
+func (s *Supervisor) dataCheckDue(set *model.Settings, st *failoverState, node string) bool {
+	return set.Monitor.DataCheck && set.ProbePort(node) != 0 && time.Since(st.lastProbe) >= set.Monitor.ProbeEvery()
+}
+
+// currentMoves проверяет передачу данных у текущего узла; false — данные не идут (узел помечен).
+func (s *Supervisor) currentMoves(ctx context.Context, set *model.Settings, st *failoverState, node string) bool {
+	r := s.probe(ctx, set, node)
+	if ctx.Err() != nil || r.Skipped {
+		return true
+	}
+	st.lastProbe = time.Now()
+	if r.OK {
+		s.Stats.ClearSuspect(node)
+		return true
+	}
+	s.markNoData(set, node, r.Err)
+	return false
+}
+
+// markNoData помечает узел «пинг есть, данных нет»: в группах «быстрый до сбоя» на него не возвращаются, пока
+// отметка не истечёт или проверка загрузкой не пройдёт.
+func (s *Supervisor) markNoData(set *model.Settings, node, detail string) {
+	if detail == "" {
+		detail = "данные не передаются"
+	}
+	if s.Stats.SetSuspect(node, set.Monitor.SuspectTTL(), detail) {
+		s.Logs.Add(fmt.Sprintf("[panel] узел %s не передаёт данные (пинг есть): %s", node, detail))
+	}
 }
 
 // clashDelay — задержка выхода name в мс через Clash API ядра.

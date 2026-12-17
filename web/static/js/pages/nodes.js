@@ -151,6 +151,7 @@ export default async function (root) {
   // Подпись под именем: тип, адрес и состояние туннеля одной строкой — так список умещается
   // и на телефоне (там он превращается в карточки, см. style.css).
   function nodeMeta(n) {
+    if (n.offline) return ['Подписка в ОЗУ ещё не скачана: данные узла появятся после загрузки'];
     const bits = [(TYPE_NAME[n.type] || n.type).replace(' (интерфейс)', ''), ' · ',
       h('span', { class: 'mono' }, n.type === 'iface' ? '⇄ ' + (n.bind_interface || '—') : n.server + ':' + n.port)];
     if (n.detour) bits.push(' · → через ', n.detour);
@@ -171,6 +172,8 @@ export default async function (root) {
     pingCells.clear();
     for (const name of [...picked]) if (!s.nodes.some((n) => n.name === name)) picked.delete(name);
     if (!s.nodes.length) { tableBox.append(h('div', { class: 'empty' }, 'Узлов пока нет. Добавьте подписку или ссылки в поле выше.')); return; }
+    const locked = ramNames();
+    const lockTip = 'Узел подписки в ОЗУ: им управляет подписка. Лишнее отсекайте кнопкой «Фильтр…» у подписки; копия «⧉» станет обычным узлом.';
     let rows = s.nodes.map((n, i) => [n, i]).filter(([n]) => matches(n));
     const visible = rows.map(([n]) => n);
     if (sortFast) rows = rows.sort((a, b) => pingValue(a[0]) - pingValue(b[0]) || a[1] - b[1]);
@@ -204,22 +207,27 @@ export default async function (root) {
         pingCells.set(n.name, ping);
         return h('tr', { class: n.disabled ? 'off' : '' },
           h('td', { class: 'sel' }, h('input', { type: 'checkbox', checked: picked.has(n.name), 'aria-label': 'Выбрать ' + n.name, onchange: (e) => { e.target.checked ? picked.add(n.name) : picked.delete(n.name); drawTable(); } })),
-          h('td', h('div', { class: 'nb' }, n.name, n.disabled ? h('span', { class: 'badge', style: 'margin-left:8px' }, 'отключён') : null), h('div', { class: 'small mute' }, nodeMeta(n))),
+          h('td', h('div', { class: 'nb' }, n.name, n.offline ? h('span', { class: 'badge warn', style: 'margin-left:8px' }, 'ждёт загрузки') : n.disabled ? h('span', { class: 'badge', style: 'margin-left:8px' }, 'отключён') : null, locked.has(n.name) && !n.offline ? h('span', { class: 'badge', style: 'margin-left:8px', title: lockTip }, 'ОЗУ') : null), h('div', { class: 'small mute' }, nodeMeta(n))),
           ping,
           h('td', { class: 'act' },
             n.type === 'iface' && S.system && S.system.platform && S.system.platform.os === 'openwrt' ? h('button', { class: 'btn sm', disabled: busyInterfaceRestart.has(n.bind_interface), title: 'Перезапустить интерфейс через OpenWrt netifd, не перезапуская ядро', 'aria-label': 'Перезапустить интерфейс ' + n.bind_interface, onclick: () => restartInterface(n) }, busyInterfaceRestart.has(n.bind_interface) ? 'Перезапуск…' : '↻ Интерфейс') : null, ' ',
-            h('button', { class: 'btn sm', onclick: () => editNode(i) }, 'Изменить'), ' ',
-            h('button', { class: 'btn sm', title: n.disabled ? 'Включить узел' : 'Отключить узел', 'aria-label': (n.disabled ? 'Включить ' : 'Отключить ') + n.name, onclick: () => { n.disabled = !n.disabled; st.touch(); drawTable(); } }, n.disabled ? 'Вкл' : 'Выкл'), ' ',
-            h('button', { class: 'btn sm', title: 'Дублировать', onclick: () => dup(i) }, '⧉'), ' ',
-            h('button', { class: 'btn sm danger', 'aria-label': 'Удалить ' + n.name, onclick: () => del(i) }, '✕')));
+            h('button', { class: 'btn sm', disabled: locked.has(n.name), title: locked.has(n.name) ? lockTip : '', onclick: () => editNode(i) }, 'Изменить'), ' ',
+            h('button', { class: 'btn sm', disabled: locked.has(n.name), title: locked.has(n.name) ? lockTip : n.disabled ? 'Включить узел' : 'Отключить узел', 'aria-label': (n.disabled ? 'Включить ' : 'Отключить ') + n.name, onclick: () => { n.disabled = !n.disabled; st.touch(); drawTable(); } }, n.disabled ? 'Вкл' : 'Выкл'), ' ',
+            h('button', { class: 'btn sm', disabled: !!n.offline, title: 'Дублировать', onclick: () => dup(i) }, '⧉'), ' ',
+            h('button', { class: 'btn sm danger', disabled: locked.has(n.name), title: locked.has(n.name) ? lockTip : '', 'aria-label': 'Удалить ' + n.name, onclick: () => del(i) }, '✕')));
       })))));
   }
   function setPickedOff(off) {
-    for (const n of s.nodes) if (picked.has(n.name)) n.disabled = off;
+    const locked = ramNames();
+    let skipped = 0;
+    for (const n of s.nodes) if (picked.has(n.name)) { if (locked.has(n.name)) skipped++; else n.disabled = off; }
+    if (skipped) toast('Узлы подписки в ОЗУ пропущены (' + skipped + '): ими управляет подписка.', 'warn');
     st.touch(); drawTable();
   }
   async function delPicked() {
-    const names = new Set(picked);
+    const locked = ramNames();
+    const names = new Set([...picked].filter((nm) => !locked.has(nm)));
+    if (names.size < picked.size) toast('Узлы подписки в ОЗУ не удаляются: отсекайте их фильтром подписки.', 'warn');
     if (!names.size) return;
     const used = s.groups.filter((g) => g.members.some((m) => names.has(m))).map((g) => g.name);
     const fromSub = (s.subscriptions || []).some((x) => (x.nodes || []).some((r) => names.has(r.node_name)));
@@ -230,7 +238,8 @@ export default async function (root) {
     for (const g of s.groups) g.members = g.members.filter((m) => !names.has(m));
     for (const x of s.nodes) if (names.has(x.detour)) x.detour = '';
     for (const x of s.subscriptions || []) x.nodes = (x.nodes || []).filter((r) => !names.has(r.node_name));
-    picked.clear(); st.pruneRefs(); st.touch(); redraw();
+    for (const nm of names) picked.delete(nm);
+    st.pruneRefs(); st.touch(); redraw();
     toast('Удалено узлов: ' + names.size + '. Сохраните настройки.', 'ok');
   }
   function takenNames() { return new Set([...s.nodes.map((n) => n.name), ...s.groups.map((g) => g.name), 'direct', 'block']); }
@@ -393,7 +402,19 @@ export default async function (root) {
   const subInfo = new Map();
   const infoBusy = new Set();
   const remember = (url, result) => { subInfo.set(url, { info: (result && result.info) || null, at: Date.now() }); };
-  const infoOf = (url) => (subInfo.get(url) || {}).info || null;
+  // Подписки в ОЗУ: узлы таких подписок ведёт сервер (скачал ли, когда, что с ошибкой). Страница их не правит:
+  // отсекать лишнее нужно фильтром подписки.
+  const ram = { map: new Map(), inRam: true, dir: '' };
+  const ramNames = () => new Set((s.subscriptions || []).filter((x) => x.ram).flatMap((x) => (x.nodes || []).map((r) => r.node_name)));
+  async function loadRam() {
+    if (!(s.subscriptions || []).some((x) => x.ram)) { ram.map.clear(); return; }
+    try {
+      const r = await get('api/subs/state');
+      ram.map = new Map(((r && r.subs) || []).map((x) => [x.url, x]));
+      ram.inRam = !r || r.in_ram !== false; ram.dir = (r && r.dir) || '';
+    } catch (e) { /* состояние подписок не критично для страницы */ }
+  }
+  const infoOf = (url) => (subInfo.get(url) || {}).info || (ram.map.get(url) || {}).info || null;
   let subscriptionsBusy = false;
   const subscriptionNodeName = (n) => {
     const name = String(n.name || '').trim();
@@ -537,10 +558,13 @@ export default async function (root) {
     await Promise.all([0, 1].map(async () => { while (next < list.length) await queryInfo(list[next++]); }));
   }
   function infoBlock(sub) {
-    const e = subInfo.get(sub.url);
+    // у подписки в ОЗУ сведения провайдера уже пришли вместе с подпиской при загрузке на роутере
+    const rs = sub.ram ? ram.map.get(sub.url) : null;
+    const e = subInfo.get(sub.url) || (rs && rs.info ? { info: rs.info, at: rs.at * 1000, loaded: true } : null);
     if (infoBusy.has(sub.url)) return h('div', { class: 'subtraffic small mute' }, h('span', { class: 'spin' }), 'Спрашиваю у провайдера…');
     if (!e) return null;
-    const stamp = h('div', { class: 'small mute' }, 'Запрошено в ' + new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '; в настройки не сохраняется');
+    const when = new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const stamp = h('div', { class: 'small mute' }, e.loaded ? 'Получено при загрузке подписки в ' + when + '; на флеш-память не записывается' : 'Запрошено в ' + when + '; в настройки не сохраняется');
     if (e.err) return h('div', { class: 'subtraffic' }, note('warn', 'Не удалось узнать: ' + e.err), stamp);
     const i = e.info;
     if (!i) return h('div', { class: 'subtraffic' }, h('div', { class: 'small mute' }, 'Провайдер не сообщил ни названия, ни трафика, ни срока.'), stamp);
@@ -564,6 +588,49 @@ export default async function (root) {
     rows.push(stamp);
     return h('div', { class: 'subtraffic' }, rows);
   }
+  const hhmm = (sec) => new Date(sec * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  // Узлы подписки в ОЗУ не попадают на флеш-память; после перезапуска панели их возвращает временная копия,
+  // после перезагрузки роутера подписка скачивается заново.
+  function dropOffline(sub) {
+    const names = new Set((sub.nodes || []).map((r) => r.node_name));
+    const gone = new Set(s.nodes.filter((n) => n.offline && names.has(n.name)).map((n) => n.name));
+    if (!gone.size) return;
+    s.nodes = s.nodes.filter((n) => !gone.has(n.name));
+    sub.nodes = (sub.nodes || []).filter((r) => !gone.has(r.node_name));
+    for (const g of s.groups) g.members = g.members.filter((m) => !gone.has(m));
+    st.pruneRefs();
+  }
+  function setRam(sub, on) {
+    sub.ram = on || undefined;
+    if (!on) dropOffline(sub);
+    st.touch(); redraw(); drawSubscriptions(); ramWatch();
+    toast(on ? 'Подписка будет только в ОЗУ. Сохраните настройки.' : 'Подписка снова хранится как обычно. Сохраните настройки.', 'ok');
+  }
+  function ramBlock(sub) {
+    const toggle = h('label', { class: 'check', title: 'Узлы подписки и конфиг ядра не пишутся на флеш-память. При запуске роутера панель сама скачивает подписку (сеть поднимается не сразу, поэтому с повторами). На флеш-памяти остаются адрес, фильтр и имена узлов.' },
+      h('input', { type: 'checkbox', checked: !!sub.ram, disabled: subscriptionsBusy, onchange: (e) => setRam(sub, e.target.checked) }),
+      h('span', 'Только в ОЗУ: скачивать при запуске'));
+    if (!sub.ram) return h('div', { class: 'subram' }, toggle);
+    const x = ram.map.get(sub.url);
+    let line;
+    if (!x) line = note('warn', 'Сохраните настройки: после этого подписка скачается, а её узлы останутся только в ОЗУ.');
+    else if (x.busy) line = h('div', { class: 'small mute' }, h('span', { class: 'spin' }), 'Скачиваю подписку…');
+    else if (!x.loaded) line = note('warn', (x.error ? 'Не скачано: ' + x.error : 'Ждёт загрузки.') + (x.retry_at ? ' Повтор в ' + hhmm(x.retry_at) + '.' : '') + ' Пока группа подписки ведёт напрямую (direct).');
+    else line = h('div', { class: 'small' }, 'В ОЗУ с ' + hhmm(x.at) + (x.from_cache ? ' (из временной копии; свежая скачается позже)' : '') + ', узлов: ' + x.count,
+      x.error ? h('div', { class: 'small', style: 'color:var(--warn)' }, 'Последнее обновление не удалось: ' + x.error + (x.retry_at ? '; повтор в ' + hhmm(x.retry_at) : '')) : null);
+    return h('div', { class: 'subram' }, toggle, line,
+      ram.inRam ? null : note('warn', 'Каталог «' + ram.dir + '» лежит не в оперативной памяти: на этом устройстве копия подписки может оказаться на диске.'));
+  }
+  const HOURS = [[0, 'только при запуске'], [6, 'каждые 6 ч'], [12, 'каждые 12 ч'], [24, 'раз в сутки'], [72, 'раз в 3 суток'], [168, 'раз в неделю']];
+  function ramSchedule() {
+    if (!(s.subscriptions || []).some((x) => x.ram)) return null;
+    s.update = s.update || {};
+    const cur = Number(s.update.subs_hours || 0);
+    return h('div', { class: 'row small', style: 'margin-top:12px;gap:8px;align-items:center' },
+      h('span', { class: 'mute' }, 'Подписки в ОЗУ обновлять:'),
+      h('select', { 'aria-label': 'Как часто обновлять подписки в ОЗУ', onchange: (e) => { s.update.subs_hours = Number(e.target.value) || undefined; st.touch(); } },
+        HOURS.map(([v, t]) => h('option', { value: String(v), selected: v === cur }, t))));
+  }
   function drawSubscriptions() {
     clear(subscriptionsBox);
     const list = s.subscriptions || [];
@@ -580,14 +647,17 @@ export default async function (root) {
           h('span', { class: 'badge' }, (sub.nodes || []).length + ' узлов'),
           subGroup(sub) ? h('span', { class: 'badge ok', title: 'Группа с узлами этой подписки; состав обновляется вместе с подпиской' }, 'группа: ' + sub.group) : null,
           parentsOf(sub).length ? h('span', { class: 'badge', title: 'Группа подписки входит в эти группы' }, 'входит в: ' + parentsOf(sub).join(', ')) : null,
+          sub.ram ? h('span', { class: 'badge acc', title: 'Узлы этой подписки хранятся только в оперативной памяти и скачиваются при запуске' }, 'в ОЗУ') : null,
           sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), sub.filter.ports, sub.filter.name, sub.filter.exclude ? 'без: ' + sub.filter.exclude : ''].filter(Boolean).join(' · ') }, 'фильтр') : null),
         h('div', { class: 'suburl mono small mute' }, sub.url),
+        ramBlock(sub),
         infoBlock(sub)),
       h('div', { class: 'subact' },
         h('button', { class: 'btn sm', disabled: infoBusy.has(sub.url), title: 'Спросить у провайдера название подписки, расход трафика и срок. Подписка не обновляется, ничего не сохраняется.', onclick: () => queryInfo(sub) }, infoBusy.has(sub.url) ? 'Спрашиваю…' : 'Остаток'),
         subGroup(sub) ? null : h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Собрать все узлы подписки в одну группу', onclick: () => groupDialog(sub) }, 'Сделать группой…'),
         h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Изменить, какие узлы подписки оставлять', onclick: () => editFilter(sub) }, 'Фильтр…'),
-        h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить подписку вместе с её узлами', onclick: () => removeSubscription(i) }, 'Удалить'))))));
+        h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить подписку вместе с её узлами', onclick: () => removeSubscription(i) }, 'Удалить')))),
+      ramSchedule()));
   }
   // Удаление подписки: по умолчанию вместе со всеми её узлами; можно оставить узлы обычными.
   function dropGroup(sub) { if (sub.group) s.groups = s.groups.filter((g) => g.name !== sub.group); }
@@ -625,6 +695,11 @@ export default async function (root) {
       const picked = await pickNodes(all, s.core, TYPE_NAME, sub.filter || null, 'Какие узлы подписки оставлять');
       if (!picked) return;
       sub.filter = picked.filter || undefined;
+      if (sub.ram) { // узлы такой подписки пересоберёт сервер после сохранения
+        st.touch();
+        toast('Фильтр изменён. Сохраните настройки: узлы подписки в ОЗУ пересоберутся из уже скачанного.', 'ok');
+        return;
+      }
       const m = mergeSubscription(sub, result);
       st.pruneRefs(); st.touch(); redraw();
       toast('Фильтр применён, узлов подписки: ' + m.count + '. Сохраните настройки.', 'ok');
@@ -681,6 +756,14 @@ export default async function (root) {
     const failures = [];
     let updated = 0;
     for (const sub of list) {
+      if (sub.ram) { // подписку в ОЗУ скачивает и подставляет сервер; страница берёт у него результат
+        try {
+          await post('api/subs/refresh', { url: sub.url });
+          await st.syncRam(); await loadRam();
+          updated += (ram.map.get(sub.url) || {}).count || 0;
+        } catch (e) { failures.push(sub.url + ': ' + ((e && e.message) || 'ошибка')); }
+        continue;
+      }
       try {
         const result = await post('api/import/url', { url: sub.url, user_agent: sub.user_agent || '' });
         remember(sub.url, result);
@@ -689,10 +772,10 @@ export default async function (root) {
         if (merged.errors.length) failures.push(sub.url + ': пропущено записей: ' + merged.errors.length);
       } catch (e) { failures.push(sub.url + ': ' + ((e && e.message) || 'ошибка')); }
     }
-    if (updated) { st.touch(); redraw(); }
+    if (updated) { if (list.some((x) => !x.ram)) st.touch(); redraw(); }
     clear(subscriptionsResult).append(failures.length
       ? note('warn', 'Обновлено узлов: ' + updated + '. Ошибки: ' + failures.join('; '))
-      : note('ok', 'Подписки обновлены, узлов обработано: ' + updated + '. Не забудьте сохранить настройки.'));
+      : note('ok', 'Подписки обновлены, узлов обработано: ' + updated + (list.some((x) => !x.ram) ? '. Не забудьте сохранить настройки.' : '.')));
     subscriptionsBusy = false; drawSubscriptions();
   }
   // Одно поле на всё: адрес подписки, ссылки или конфигурация — что вставлено, видно по подсказке.
@@ -759,6 +842,18 @@ export default async function (root) {
   bInfoAll.onclick = queryAllInfo;
   drawSubscriptions();
   update();
+  // Подписки в ОЗУ скачивает сервер (при запуске роутера, по расписанию): берём то, что он уже успел, и пока что-то
+  // ещё грузится или ждёт повтора — спрашиваем состояние раз в несколько секунд.
+  let ramT = 0;
+  async function pollRam() {
+    const before = JSON.stringify([...ram.map]);
+    await loadRam();
+    if (JSON.stringify([...ram.map]) === before) return;
+    await st.syncRam().catch(() => {});
+    redraw(); drawSubscriptions();
+  }
+  const ramWatch = () => { clearInterval(ramT); ramT = (s.subscriptions || []).some((x) => x.ram) ? setInterval(pollRam, 5000) : 0; };
+  (async () => { await st.syncRam().catch(() => {}); await loadRam(); redraw(); drawSubscriptions(); ramWatch(); })();
 
   apd(root, pageHead('Узлы и VPN', 'Прокси-серверы и WireGuard, через которые пойдёт трафик'),
     h('div', { class: 'card' }, h('h2', 'Добавить'), ta, hint, agentBox, destBox,
@@ -816,7 +911,7 @@ export default async function (root) {
   }
 
   // При уходе со страницы останавливаем опрос задержек.
-  return () => { pingsAlive = false; clearInterval(pingT); unsub(); };
+  return () => { pingsAlive = false; clearInterval(pingT); clearInterval(ramT); unsub(); };
 }
 
 function defaults(d) {

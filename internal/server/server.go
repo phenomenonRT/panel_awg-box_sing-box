@@ -32,6 +32,7 @@ import (
 	"corepanel/internal/model"
 	"corepanel/internal/platform"
 	"corepanel/internal/store"
+	"corepanel/internal/subs"
 	"corepanel/internal/supervisor"
 	"corepanel/internal/sysauth"
 	"corepanel/internal/updater"
@@ -48,6 +49,7 @@ type Server struct {
 	Inst    *installer.Installer
 	Kmods   *kmods.Manager
 	Updater *updater.Updater
+	Subs    *subs.Manager // подписки в ОЗУ; nil — режим не используется (тесты)
 
 	key   []byte // ключ подписи сессий (хранится на диске — вход переживает перезапуск панели)
 	guard *guard // ограничитель подбора пароля root (вход и включение входа)
@@ -158,6 +160,13 @@ func (s *Server) Handler() http.Handler {
 	api("POST", "import", s.importText, true)
 	api("POST", "import/url", s.importURL, true)
 	api("POST", "import/info", s.subInfo, true)
+	api("GET", "subs/state", s.subsState, true)
+	api("POST", "subs/refresh", s.subsRefresh, true)
+	api("GET", "stats", s.statsReport, false) // вход или ключ только для чтения: проверяется внутри
+	api("GET", "widget", s.widget, false)
+	api("POST", "stats/reset", s.statsReset, true)
+	api("POST", "stats/scan", s.statsScan, true)
+	api("POST", "apikey", s.apiKey, true)
 	api("POST", "keygen", s.keygen, true)
 	api("GET", "interfaces", s.interfaces, true)
 	api("POST", "interface/restart", s.restartInterface, true)
@@ -599,7 +608,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err.Error())
 		return
 	}
-	ok(w, map[string]any{"ok": true, "issues": nonNil(set.Validate())})
+	if s.Subs != nil {
+		s.Subs.Sync() // подписки в ОЗУ: убрать лишние снимки, пересобрать узлы под новый фильтр, скачать новые
+	}
+	ok(w, map[string]any{"ok": true, "issues": nonNil(s.St.Get().Validate())})
 }
 
 func nonNil(i []model.Issue) []model.Issue {
@@ -784,16 +796,9 @@ func normImport(r importer.Result) importer.Result {
 	return r
 }
 
-// Серверы подписок отдают разное в зависимости от User-Agent: ссылки, JSON sing-box, Clash и т. п.
-// Пустой user_agent — прежний заголовок панели; «auto» — перебрать и взять ответ с наибольшим числом узлов.
-const defaultSubAgent = "clash.meta corepanel"
+var autoSubAgents = subs.AutoAgents
 
-var autoSubAgents = []string{defaultSubAgent, "sing-box 1.15.0", "v2rayN/7.0"}
-
-type urlImport struct {
-	importer.Result
-	UserAgent string `json:"user_agent"` // каким заголовком получен ответ
-}
+type urlImport = subs.Fetched
 
 // subscriptionRequest разбирает запрос «скачать подписку» и скачивает её; при ошибке ответ уже отправлен.
 func (s *Server) subscriptionRequest(w http.ResponseWriter, r *http.Request) (urlImport, bool) {
@@ -804,9 +809,9 @@ func (s *Server) subscriptionRequest(w http.ResponseWriter, r *http.Request) (ur
 	if !decode(w, r, &in) {
 		return urlImport{}, false
 	}
-	u, err := url.Parse(strings.TrimSpace(in.URL))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		fail(w, 400, "нужен http(s)-адрес подписки")
+	address, err := subs.CheckURL(in.URL)
+	if err != nil {
+		fail(w, 400, err.Error())
 		return urlImport{}, false
 	}
 	tr, err := dlnet.Transport(s.St.Get().Download)
@@ -816,14 +821,7 @@ func (s *Server) subscriptionRequest(w http.ResponseWriter, r *http.Request) (ur
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	agents := []string{strings.TrimSpace(in.UserAgent)}
-	switch agents[0] {
-	case "":
-		agents[0] = defaultSubAgent
-	case "auto":
-		agents = autoSubAgents
-	}
-	best, err := fetchSubscription(ctx, &http.Client{Transport: tr}, u.String(), agents)
+	best, err := subs.Fetch(ctx, &http.Client{Transport: tr}, address, subs.Agents(in.UserAgent))
 	if err != nil {
 		fail(w, 502, err.Error())
 		return urlImport{}, false
@@ -852,50 +850,39 @@ func (s *Server) subInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func fetchSubscription(ctx context.Context, c *http.Client, address string, agents []string) (urlImport, error) {
-	var best urlImport
-	var firstErr error
-	got := false
-	for _, agent := range agents {
-		res, err := fetchOnce(ctx, c, address, agent)
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		if !got || len(res.Nodes) > len(best.Nodes) {
-			best, got = urlImport{normImport(res), agent}, true
-		}
-	}
-	if !got {
-		return best, firstErr
-	}
-	return best, nil
+	return subs.Fetch(ctx, c, address, agents)
 }
 
-func fetchOnce(ctx context.Context, c *http.Client, address, agent string) (importer.Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+// subsState — состояние подписок в ОЗУ: скачаны ли, когда, сколько узлов, что сообщил провайдер.
+func (s *Server) subsState(w http.ResponseWriter, r *http.Request) {
+	dir := ""
+	var states []subs.State
+	if s.Subs != nil {
+		dir, states = s.Subs.Dir, s.Subs.States()
+	}
+	if states == nil {
+		states = []subs.State{}
+	}
+	ok(w, map[string]any{"subs": states, "dir": dir, "in_ram": dir != "" && subs.InRAM(dir), "hours": s.St.Get().Update.SubsHours})
+}
+
+// subsRefresh скачивает подписку в ОЗУ (или все) прямо сейчас. Результат — только в памяти.
+func (s *Server) subsRefresh(w http.ResponseWriter, r *http.Request) {
+	var in struct{ URL string }
+	if !decode(w, r, &in) {
+		return
+	}
+	if s.Subs == nil {
+		fail(w, 400, "подписки в ОЗУ не используются")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", address, nil)
-	if err != nil {
-		return importer.Result{}, err
+	if err := s.Subs.Refresh(ctx, in.URL); err != nil {
+		fail(w, 502, err.Error())
+		return
 	}
-	req.Header.Set("User-Agent", agent)
-	resp, err := c.Do(req)
-	if err != nil {
-		return importer.Result{}, fmt.Errorf("не удалось скачать подписку: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return importer.Result{}, fmt.Errorf("сервер подписки ответил %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return importer.Result{}, err
-	}
-	res := importer.Parse(string(body))
-	res.Info = importer.MergeInfo(importer.InfoFromHeaders(resp.Header), res.Info) // заголовки главнее тела
-	return res, nil
+	ok(w, map[string]any{"subs": s.Subs.States()})
 }
 
 func (s *Server) keygen(w http.ResponseWriter, r *http.Request) {
