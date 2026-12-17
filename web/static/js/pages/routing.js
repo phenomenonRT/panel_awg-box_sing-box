@@ -71,10 +71,13 @@ const PRESETS = [
   ...ASN_PRESETS.map(([label, slug, path]) => [`ASN: ${label}`, 'list', `asn-${slug}`, `${ASN}${path}`]),
 ];
 function presetURL(core, kind, name) {
-  return SB + (kind === 'geosite' ? 'sing-geosite/rule-set/geosite-' : 'sing-geoip/rule-set/geoip-') + name + '.srs';
+  if (kind === 'geosite') return SB + 'sing-geosite/rule-set/geosite-' + name + '.srs';
+  // в sing-geoip только коды стран; категории (telegram, private…) лежат в meta-rules-dat
+  if (name.length === 2) return SB + 'sing-geoip/rule-set/geoip-' + name + '.srs';
+  return 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/' + name + '.srs';
 }
 function presetSource(preset) {
-  if (preset[1] !== 'list') return 'SagerNet/sing-box (geosite и geoip)';
+  if (preset[1] !== 'list') return 'SagerNet (geosite, коды стран geoip), MetaCubeX (категории geoip)';
   if (preset[2].startsWith('itdog-')) return 'itdoginfo/allow-domains';
   if (preset[2].startsWith('magitrickle-')) return 'CDN-Cloud-MagiTrickle';
   if (preset[2].startsWith('asn-')) return 'ASN — sw.ext.io';

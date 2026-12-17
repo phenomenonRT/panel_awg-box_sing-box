@@ -2063,5 +2063,6 @@
 "Всё в порядке": "All good",
 "Есть проблема: группа сидит на неработающем узле": "Problem: a group sits on a non-working node",
 "Узлы:": "Nodes:",
-"action: create или revoke": "action: create or revoke"
+"action: create или revoke": "action: create or revoke",
+"SagerNet (geosite, коды стран geoip), MetaCubeX (категории geoip)": "SagerNet (geosite, geoip country codes), MetaCubeX (geoip categories)"
 }
