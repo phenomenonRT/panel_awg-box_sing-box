@@ -11,6 +11,7 @@ const STATUS = {
   reserve: ['в резерве', 'acc'],
   ok: ['работает', 'ok'],
   unknown: ['ещё не проверялся', ''],
+  stale: ['давно не проверялся', ''],
 };
 const WHY = { start: 'первый выбор', down: 'узел не отвечал', no_data: 'пинг есть, данные не шли', recovered: 'вернулись с direct', reserve: 'других рабочих нет', core: 'выбрало ядро' };
 const EV = { switch: 'переключение', down: 'узел упал', up: 'узел поднялся', no_data: 'пинг есть, данных нет', data_ok: 'данные снова идут' };
@@ -158,6 +159,7 @@ export default async function (root) {
     const rep = data.report;
     clear(body).append(
       data.core !== 'running' ? note('warn', 'Ядро не запущено: новые данные не собираются.') : null,
+      data.persist === false ? note('info', 'Каталог /tmp не в оперативной памяти, поэтому после перезапуска панели статистика начнётся заново.') : null,
       summary(rep),
       h('h3', { class: 'gsec' }, 'Группы'), groups(rep),
       h('h3', { class: 'gsec' }, 'Узлы'), nodes(rep),
