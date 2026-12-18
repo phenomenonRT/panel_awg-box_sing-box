@@ -42,6 +42,7 @@ const (
 	StatusReserve  = "reserve"
 	StatusOK       = "ok"
 	StatusUnknown  = "unknown" // проверок ещё не было
+	StatusStale    = "stale"   // последняя проверка не прошла, но с тех пор узел давно никто не проверял
 )
 
 // Уровень общего состояния для виджета.
@@ -61,6 +62,10 @@ const (
 	unstableOutages   = 3
 	unstableMinChecks = 6
 	unstableFailRatio = 0.25
+
+	// staleDown — через сколько после неудачной проверки узел перестаёт считаться «не отвечает»: если его
+	// больше никто не проверяет (например, он лишь участник ручной группы), прежний итог устарел.
+	staleDown = 15 * time.Minute
 )
 
 type bucket struct {
@@ -610,6 +615,8 @@ func (s *Stats) Report(protocols map[string]string, window string, events int) R
 		}
 		unstable := w.Outages >= unstableOutages || (w.Checks >= unstableMinChecks && float64(w.Fails) >= unstableFailRatio*float64(w.Checks))
 		switch {
+		case n.Down && now.Sub(n.LastFail) > staleDown:
+			nr.Status, nr.score = StatusStale, 0
 		case n.Down:
 			nr.Status, nr.score = StatusDown, 5
 		case nr.Suspect:
