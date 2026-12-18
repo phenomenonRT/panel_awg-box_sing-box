@@ -2,7 +2,7 @@ import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, dur, sel,
 import { get } from '../api.js';
 import { delayClass } from '../awgstatus.js';
 import * as st from '../state.js';
-import { MODES, byPanel, modeOpts, probePick, newGroup } from '../groupkit.js';
+import { MODES, byPanel, modeOpts, DEFAULT_PROBE, probePick, newGroup } from '../groupkit.js';
 
 const S = st.S;
 
@@ -72,7 +72,7 @@ export default async function (root) {
     if (!S.status || S.status.state !== 'running') { toast('Ядро не запущено: запустите его, чтобы проверить задержку', 'warn'); return; }
     const names = g.members.filter((m) => s.nodes.some((n) => n.name === m && !n.disabled));
     if (!names.length) { toast('В группе нет включённых узлов', 'warn'); return; }
-    const url = g.url || 'https://1.1.1.1';
+    const url = g.url || DEFAULT_PROBE;
     const ms = Math.min(30000, Math.max(1000, Number(g.timeout) || 10000));
     const state = { done: 0, total: names.length, el: null };
     running[g.name] = state; draw();
@@ -124,7 +124,7 @@ export default async function (root) {
         if (g.type === 'urltest_stable') g.tolerance = 500;
         previousType = g.type;
       }
-      if (g.type !== 'selector') { g.url = g.url || 'https://1.1.1.1'; if (!g.interval) g.interval = byPanel(g.type) ? 30 : g.type === 'fallback' ? 60 : 180; if (!g.idle_timeout) g.idle_timeout = 1800; }
+      if (g.type !== 'selector') { g.url = g.url || DEFAULT_PROBE; if (!g.interval) g.interval = byPanel(g.type) ? 30 : g.type === 'fallback' ? 60 : 180; if (!g.idle_timeout) g.idle_timeout = 1800; }
       if (g.type === 'urltest' && !g.tolerance) g.tolerance = 50;
       if (g.type === 'urltest_stable' && !g.tolerance) g.tolerance = 500;
       st.touch(); draw();

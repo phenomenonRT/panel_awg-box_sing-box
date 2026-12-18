@@ -16,14 +16,15 @@ export const MODES = {
 // Адреса-IP работают, даже если DNS не отвечает.
 // Важно: адрес должен отвечать по HTTPS (порт 443). DNS-серверы (8.8.8.8, 8.8.4.4) не подходят —
 // они работают на порту 53 и не отвечают на HTTP-запросы, что вызывает таймаут.
-export const DEFAULT_PROBE = 'https://1.1.1.1';
+export const DEFAULT_PROBE = 'https://www.gstatic.com/generate_204';
 export const PROBES = [
-  [DEFAULT_PROBE, 'по IP: Cloudflare 1.1.1.1 — по умолчанию, не зависит от DNS'],
-  ['https://www.gstatic.com/generate_204', 'Google (gstatic)'],
+  [DEFAULT_PROBE, 'Google (gstatic) — по умолчанию'],
   ['https://cp.cloudflare.com/generate_204', 'Cloudflare'],
   ['https://www.google.com/generate_204', 'Google'],
-  ['http://connectivitycheck.gstatic.com/generate_204', 'Google, без HTTPS'],
+  ['http://google.com/generate_204', 'Google, без HTTPS'],
+  ['http://connectivitycheck.gstatic.com/generate_204', 'Google (gstatic), без HTTPS'],
   ['http://www.msftconnecttest.com/connecttest.txt', 'Microsoft, без HTTPS'],
+  ['https://1.1.1.1', 'по IP: Cloudflare 1.1.1.1 (без DNS)'],
   ['https://9.9.9.9', 'по IP: Quad9 9.9.9.9 (без DNS)'],
 ];
 const CUSTOM = '__custom';

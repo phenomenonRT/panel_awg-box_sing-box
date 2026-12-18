@@ -2066,5 +2066,8 @@
 "action: create или revoke": "action: create or revoke",
 "давно не проверялся": "not checked for a long time",
 "Каталог /tmp не в оперативной памяти, поэтому после перезапуска панели статистика начнётся заново.": "The /tmp directory is not in RAM, so statistics start over after the panel restarts.",
-"SagerNet (geosite, коды стран geoip), MetaCubeX (категории geoip)": "SagerNet (geosite, geoip country codes), MetaCubeX (geoip categories)"
+"SagerNet (geosite, коды стран geoip), MetaCubeX (категории geoip)": "SagerNet (geosite, geoip country codes), MetaCubeX (geoip categories)",
+"Google (gstatic) — по умолчанию": "Google (gstatic) — default",
+"Google (gstatic), без HTTPS": "Google (gstatic), no HTTPS",
+"по IP: Cloudflare 1.1.1.1 (без DNS)": "By IP: Cloudflare 1.1.1.1 (no DNS)"
 }
