@@ -21,6 +21,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
 .shell{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:calc(100vh - 48px)}
 .side{background:var(--surface);border-right:1px solid var(--line);padding:6px 8px 20px;position:sticky;top:48px;align-self:start;height:calc(100vh - 48px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 .navg{margin-top:12px}.navg:first-child{margin-top:6px}
+.nohead .navh{display:none}
 .navg+.navg::before{content:"";display:block;height:1px;margin:0 12px 10px;background:linear-gradient(90deg,color-mix(in srgb,var(--line) 85%,var(--mute)) 0,var(--line) 45%,transparent 100%)}
 .navh{margin:0;padding:0 12px 8px;font-size:10.5px;line-height:1.2;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#929a9b;background:none;border:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default;user-select:none;pointer-events:none}
 .side a{display:flex;align-items:center;height:38px;padding:0 12px;border-radius:8px;font-size:13.5px;font-weight:500;color:color-mix(in srgb,var(--ink) 84%,var(--surface));text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background-color .15s,color .15s}

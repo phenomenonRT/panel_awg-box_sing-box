@@ -1,6 +1,7 @@
-import { apd, h, pageHead, field, pw, note, toast, toastErr, txt, confirmBox, chk, clear } from '../ui.js';
+import { apd, h, pageHead, field, pw, note, toast, toastErr, txt, confirmBox, chk, clear, help } from '../ui.js';
 import { get, post } from '../api.js';
 import * as st from '../state.js';
+import { navHeads, setNavHeads } from '../navpref.js';
 
 // внешняя ссылка: в новой вкладке, без передачи адреса панели
 const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
@@ -128,7 +129,10 @@ export default async function (root) {
         ext('https://github.com/phenomenonRT/panel_awg-box_sing-box/issues', 'Сообщить о проблеме')))),
     updBox,
     h('div', { class: 'card' }, h('h2', 'Разделы меню'),
-      chk(S.settings.general, 'show_proxies', 'Показать настройки прокси', 'Добавляет в боковое меню раздел «Прокси»: свои SOCKS5 и HTTP прокси с паролями. Скрытие раздела уже созданные прокси не выключает.')),
+      chk(S.settings.general, 'show_proxies', 'Показать настройки прокси', 'Добавляет в боковое меню раздел «Прокси»: свои SOCKS5 и HTTP прокси с паролями. Скрытие раздела уже созданные прокси не выключает.'),
+      h('label', { class: 'check' },
+        h('input', { type: 'checkbox', checked: navHeads(), onchange: (e) => setNavHeads(e.target.checked) }),
+        h('span', 'Показывать названия категорий в меню', help('Подписи «Общее», «Подключения», «Сеть и трафик», «Диагностика», «Управление» над группами пунктов. Если выключить, группы останутся, но будут разделены только линией. Настройка действует в этом браузере и не требует сохранения.')))),
     h('div', { class: 'cols' },
       authCard(),
       h('div', { class: 'card' }, h('h2', 'Адрес панели'),
