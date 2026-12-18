@@ -553,6 +553,18 @@ func (s *Settings) Normalize() {
 	if s.RuleSets == nil {
 		s.RuleSets = []RuleSet{}
 	}
+	// в SagerNet/sing-geoip есть только коды стран; наборы-категории
+	// (geoip-telegram, geoip-private…) там дают 404 — переносим на MetaCubeX
+	const sagerGeoIP = "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-"
+	for i := range s.RuleSets {
+		u := s.RuleSets[i].URL
+		if strings.HasPrefix(u, sagerGeoIP) && strings.HasSuffix(u, ".srs") {
+			code := strings.TrimSuffix(strings.TrimPrefix(u, sagerGeoIP), ".srs")
+			if len(code) != 2 {
+				s.RuleSets[i].URL = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/" + code + ".srs"
+			}
+		}
+	}
 	if s.Rules == nil {
 		s.Rules = []Rule{}
 	}

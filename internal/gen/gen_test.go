@@ -737,3 +737,19 @@ func TestSingboxLocalDomains(t *testing.T) {
 		t.Error("отключённый домен попал в конфиг")
 	}
 }
+
+func TestGeoIPCategoriesComeFromMetaRules(t *testing.T) {
+	p := &plan{}
+	set := model.Default()
+	if u := p.geoURL(set, "geoip", "ru"); !strings.Contains(u, "SagerNet/sing-geoip/rule-set/geoip-ru.srs") {
+		t.Fatal(u)
+	}
+	for _, c := range []string{"telegram", "private", "cloudflare"} {
+		if u := p.geoURL(set, "geoip", c); !strings.Contains(u, "MetaCubeX/meta-rules-dat/sing/geo/geoip/"+c+".srs") {
+			t.Fatalf("%s: %s", c, u)
+		}
+	}
+	if u := p.geoURL(set, "geosite", "telegram"); !strings.Contains(u, "sing-geosite") {
+		t.Fatal(u)
+	}
+}
