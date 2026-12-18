@@ -90,8 +90,11 @@ func (p *plan) geoURL(s *model.Settings, kind, name string) string {
 	var u string
 	if kind == "geosite" {
 		u = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-" + name + ".srs"
-	} else {
+	} else if len(name) == 2 {
 		u = "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-" + name + ".srs"
+	} else {
+		// в sing-geoip есть только коды стран; категории (telegram, private, cloudflare…) лежат в meta-rules-dat
+		u = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/" + name + ".srs"
 	}
 	// ядро скачивает набор по одной ссылке, поэтому в конфиг попадает только первое зеркало
 	if ms := mirror.List(s.Download); len(ms) > 0 && (s.General.UpdateVia == "" || s.General.UpdateVia == "direct") {

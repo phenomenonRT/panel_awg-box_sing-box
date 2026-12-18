@@ -81,12 +81,19 @@ type monitorState struct {
 	flagged  map[string]bool // узел уже помечен этим монитором
 	histTime map[string]time.Time
 	hadHist  map[string]bool
+	started  time.Time // начало этого запуска ядра
 }
 
 func newMonitorState() *monitorState {
 	return &monitorState{prev: map[string]connRec{}, streak: map[string]int{}, flagged: map[string]bool{},
-		histTime: map[string]time.Time{}, hadHist: map[string]bool{}}
+		histTime: map[string]time.Time{}, hadHist: map[string]bool{}, started: time.Now()}
 }
+
+// startupGrace — сколько после запуска ядра неудачные проверки не считаются сбоем: сеть и сами узлы
+// поднимаются не сразу, и первые проверки часто не проходят просто потому, что ещё рано.
+const startupGrace = 60 * time.Second
+
+func (ms *monitorState) warming() bool { return time.Since(ms.started) < startupGrace }
 
 func (s *Supervisor) watchMonitor(done <-chan struct{}) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -203,13 +210,13 @@ func (s *Supervisor) pollProxies(ctx context.Context, set *model.Settings, ms *m
 			h := p.History[n-1]
 			if h.Time.After(ms.histTime[name]) {
 				// первое наблюдение после запуска панели — не событие: статистика начнётся со следующей проверки
-				if !ms.histTime[name].IsZero() {
+				if !ms.histTime[name].IsZero() && (h.Delay > 0 || !ms.warming()) {
 					s.Stats.Check(name, h.Delay > 0, h.Delay)
 				}
 				ms.histTime[name] = h.Time
 			}
 			ms.hadHist[name] = true
-		} else if ms.hadHist[name] {
+		} else if ms.hadHist[name] && !ms.warming() {
 			// ядро стирает историю узла, когда его проверка не удалась
 			ms.hadHist[name] = false
 			s.Stats.Check(name, false, 0)

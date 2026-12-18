@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"corepanel/internal/installer"
+	"corepanel/internal/model"
 	"corepanel/internal/platform"
 	"corepanel/internal/store"
 	"corepanel/internal/supervisor"
@@ -100,5 +101,38 @@ func TestWidgetSummaryWhenCoreStopped(t *testing.T) {
 	}
 	if resp, _ := do(t, ts.Client(), "POST", ts.URL+"/api/stats/scan", ""); resp.StatusCode != 400 {
 		t.Fatalf("обход при выключенной проверке: %d", resp.StatusCode)
+	}
+}
+
+func TestManualDelayTestFeedsStatistics(t *testing.T) {
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "bad") {
+			w.WriteHeader(http.StatusGatewayTimeout)
+			return
+		}
+		w.Write([]byte(`{"delay":123}`))
+	}))
+	t.Cleanup(core.Close)
+	dir := t.TempDir()
+	info := platform.Info{OS: "linux", DataDir: dir, BinDir: dir + "/bin"}
+	st, _ := store.Open(dir)
+	st.Panel(":0")
+	set := st.Get()
+	set.General.Controller = strings.TrimPrefix(core.URL, "http://")
+	set.Nodes = append(set.Nodes, model.Node{Name: "good", Type: "vless", Server: "g.example", Port: 443}, model.Node{Name: "bad", Type: "trojan", Server: "b.example", Port: 443})
+	if err := st.Set(set); err != nil {
+		t.Fatal(err)
+	}
+	inst := installer.New(info)
+	ts := httptest.NewServer(New("test", info, st, supervisor.New(info, inst, st.Get), inst).Handler())
+	t.Cleanup(ts.Close)
+	for _, n := range []string{"good", "bad"} {
+		if resp, body := do(t, ts.Client(), "GET", ts.URL+"/api/clash/proxies/"+n+"/delay?url=http://x&timeout=3000", ""); resp.StatusCode != 200 && n == "good" {
+			t.Fatalf("%d %s", resp.StatusCode, body)
+		}
+	}
+	_, body := do(t, ts.Client(), "GET", ts.URL+"/api/stats", "")
+	if !strings.Contains(body, `"name":"good"`) || !strings.Contains(body, `"delay":123`) || !strings.Contains(body, `"name":"bad"`) {
+		t.Fatalf("%s", body)
 	}
 }

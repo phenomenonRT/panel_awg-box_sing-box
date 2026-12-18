@@ -110,3 +110,18 @@ func TestMonitorValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeFixesGeoIPCategoryURL(t *testing.T) {
+	s := Default()
+	s.RuleSets = []RuleSet{
+		{Name: "geoip-telegram", URL: "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-telegram.srs", Format: "srs"},
+		{Name: "geoip-ru", URL: "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs", Format: "srs"},
+	}
+	s.Normalize()
+	if got := s.RuleSets[0].URL; got != "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/telegram.srs" {
+		t.Fatalf("category url not migrated: %s", got)
+	}
+	if got := s.RuleSets[1].URL; got != "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs" {
+		t.Fatalf("country url changed: %s", got)
+	}
+}
