@@ -21,11 +21,11 @@ func TestAlertsPickErrorsAndKeepLast15(t *testing.T) {
 		t.Fatalf("не ошибки попали в список: %+v", got)
 	}
 
-	a.Add("+0300 2026-12-07 15:00:00 ERROR [123 5.0s] connection: open connection to a.com:443 using outbound/vless[n]: i/o timeout")
+	a.Add("+0300 2026-12-07 15:00:00 ERROR [123 5.0s] dns: lookup failed for a.com: i/o timeout")
 	a.Add("[panel] брандмауэр: exit status 1")
-	a.Add("+0300 2026-12-07 15:00:09 ERROR [456 5.1s] connection: open connection to b.org:80 using outbound/vless[n]: i/o timeout")
+	a.Add("+0300 2026-12-07 15:00:09 ERROR [456 5.1s] dns: lookup failed for b.org: i/o timeout")
 	got := a.List()
-	if len(got) != 2 || got[0].Source != "core" || got[0].Count != 2 || !strings.HasPrefix(got[0].Text, "connection: ") || !strings.Contains(got[0].Text, "b.org") {
+	if len(got) != 2 || got[0].Source != "core" || got[0].Count != 2 || !strings.HasPrefix(got[0].Text, "dns: ") || !strings.Contains(got[0].Text, "b.org") {
 		t.Fatalf("повтор должен объединиться и встать первым: %+v", got)
 	}
 	if got[0].First >= got[1].First {

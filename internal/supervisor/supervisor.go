@@ -108,13 +108,14 @@ type Status struct {
 
 // Supervisor управляет процессом ядра.
 type Supervisor struct {
-	Info   platform.Info
-	Inst   *installer.Installer
-	Logs   *LogBuffer
-	DNS    *DNSLog      // журнал DNS-запросов, собранный из журнала ядра
-	Alerts *Alerts      // последние ошибки для колокольчика в интерфейсе
-	Stats  *stats.Stats // статистика узлов и переключений групп (только в памяти)
-	scan   scanner      // обход узлов проверкой загрузки по требованию
+	Info     platform.Info
+	Inst     *installer.Installer
+	Logs     *LogBuffer
+	DNS      *DNSLog      // журнал DNS-запросов, собранный из журнала ядра
+	Alerts   *Alerts      // последние ошибки для колокольчика в интерфейсе
+	ConnErrs *ConnErrors  // ошибки открытия соединений: адрес, выход, причина
+	Stats    *stats.Stats // статистика узлов и переключений групп (только в памяти)
+	scan     scanner      // обход узлов проверкой загрузки по требованию
 
 	mu                 sync.Mutex
 	rulesetMu          sync.Mutex
@@ -156,8 +157,9 @@ type Supervisor struct {
 
 // New создаёт супервизор. getSettings вызывается при автоперезапуске.
 func New(info platform.Info, inst *installer.Installer, getSettings func() *model.Settings) *Supervisor {
-	s := &Supervisor{Info: info, Inst: inst, Logs: NewLogBuffer(2000), DNS: NewDNSLog(3000), Alerts: &Alerts{}, Stats: stats.New(), getSet: getSettings}
+	s := &Supervisor{Info: info, Inst: inst, Logs: NewLogBuffer(2000), DNS: NewDNSLog(3000), Alerts: &Alerts{}, ConnErrs: &ConnErrors{}, Stats: stats.New(), getSet: getSettings}
 	s.Logs.Hook(s.Alerts.Add)
+	s.Logs.Hook(s.ConnErrs.AddLog)
 	s.Logs.Hook(func(line string) {
 		if !strings.Contains(line, "dns: ") && !strings.Contains(line, "DNS packet from") {
 			return // быстрый отсев: остальные строки журнала не разбираются

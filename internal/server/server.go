@@ -180,6 +180,13 @@ func (s *Server) Handler() http.Handler {
 		s.Sup.Alerts.Clear()
 		ok(w, map[string]any{"cleared": true})
 	}, true)
+	api("GET", "conn-errors", func(w http.ResponseWriter, r *http.Request) {
+		items := s.Sup.ConnErrs.List()
+		for i := range items {
+			items[i].Domain, items[i].Client = s.Sup.DNS.LookupIP(items[i].IP)
+		}
+		ok(w, map[string]any{"items": items, "core": s.Sup.Status().State})
+	}, true)
 	api("GET", "logs", s.logs, true)
 	api("GET", "logs/stream", s.logStream, true)
 	api("GET", "dns/queries", s.dnsQueries, true)
