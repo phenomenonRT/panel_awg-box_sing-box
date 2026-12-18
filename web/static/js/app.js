@@ -92,8 +92,8 @@ function startApp() {
   const verB = h('span', { class: 'ver', title: 'Версия панели' });
   const burger = h('button', { class: 'btn sm icon burger', 'aria-label': 'Меню', onclick: () => document.body.classList.toggle('nav') }, '☰');
   const titleOf = (id) => ROUTES.find((r) => r[0] === id)[1];
-  const nav = h('nav', { class: 'side', 'aria-label': 'Разделы' }, NAV.map(([group, ids]) => h('div', { class: 'navg' },
-    h('div', { class: 'navh' }, group),
+  const nav = h('nav', { class: 'side', 'aria-label': 'Разделы' }, NAV.map(([group, ids]) => h('div', { class: 'navg', role: 'group', 'aria-label': group },
+    h('div', { class: 'navh', 'aria-hidden': 'true' }, group),
     ids.map((id) => h('a', { href: '#/' + id, 'data-r': id, title: titleOf(id), onclick: () => document.body.classList.remove('nav') }, titleOf(id))))));
   main = h('main', { id: 'main', tabindex: '-1' });
   alerts = bell();

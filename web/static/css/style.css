@@ -20,8 +20,8 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
 .btn.burger{display:none}
 .shell{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:calc(100vh - 48px)}
 .side{background:var(--surface);border-right:1px solid var(--line);padding:6px 8px 20px;position:sticky;top:48px;align-self:start;height:calc(100vh - 48px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
-.navg{margin-top:14px}.navg:first-child{margin-top:8px}
-.navh{padding:0 12px 6px;font-size:10.5px;line-height:1.2;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.navg{margin-top:20px}.navg:first-child{margin-top:6px}
+.navh{margin:0;padding:0 12px 8px;font-size:10.5px;line-height:1.2;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#929a9b;background:none;border:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default;user-select:none;pointer-events:none}
 .side a{display:flex;align-items:center;height:38px;padding:0 12px;border-radius:8px;font-size:13.5px;font-weight:500;color:color-mix(in srgb,var(--ink) 84%,var(--surface));text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background-color .15s,color .15s}
 .side a:hover{background:var(--surface2);color:var(--ink)}
 .side a[aria-current=page]{background:var(--accent-soft);color:var(--accent);font-weight:600}
