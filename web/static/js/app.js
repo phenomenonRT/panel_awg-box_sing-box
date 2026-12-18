@@ -2,6 +2,7 @@ import { h, clear, toast, toastErr, spinner, note, onEdit } from './ui.js';
 import { get, post, setAuthHandler } from './api.js';
 import * as st from './state.js';
 import { bell } from './notify.js';
+import { applyNavHeads } from './navpref.js';
 import { initI18n, lang, nextLang, setLang, tr, LANGS } from './i18n.js';
 
 const S = st.S;
@@ -182,5 +183,6 @@ async function route() {
   }
 }
 
+applyNavHeads();
 await initI18n();
 boot();

@@ -2101,5 +2101,7 @@
 "нет ответа за отведённое время: адрес не отвечает или блокируется": "no response within the time limit: the address does not answer or is blocked",
 "Сеть и трафик": "Network and traffic",
 "Диагностика": "Diagnostics",
-"Управление": "Management"
+"Управление": "Management",
+"Показывать названия категорий в меню": "Show category names in the menu",
+"Подписи «Общее», «Подключения», «Сеть и трафик», «Диагностика», «Управление» над группами пунктов. Если выключить, группы останутся, но будут разделены только линией. Настройка действует в этом браузере и не требует сохранения.": "The \"General\", \"Connections\", \"Network and traffic\", \"Diagnostics\" and \"Management\" labels above the groups of items. If turned off, the groups stay but are separated only by a line. The setting applies in this browser and does not need saving."
 }
