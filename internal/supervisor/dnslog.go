@@ -195,3 +195,21 @@ func (d *DNSLog) Clear() {
 	d.entries, d.byID, d.client, d.order = nil, map[string]*DNSEntry{}, map[string]string{}, nil
 	d.mu.Unlock()
 }
+
+// LookupIP: какое имя и какое устройство последними получили в ответе этот IP (точное совпадение).
+// Так ошибке соединения с адресом сопоставляется домен и источник; пусто, если запрос уже не помнится.
+func (d *DNSLog) LookupIP(ip string) (domain, client string) {
+	if ip == "" {
+		return "", ""
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := len(d.entries) - 1; i >= 0; i-- {
+		for _, a := range d.entries[i].Answers {
+			if a == ip {
+				return d.entries[i].Domain, d.entries[i].Client
+			}
+		}
+	}
+	return "", ""
+}

@@ -260,18 +260,13 @@ func (s *Supervisor) pollTraffic(ctx context.Context, set *model.Settings) {
 }
 
 type clashConn struct {
-	ID          string   `json:"id"`
-	Upload      uint64   `json:"upload"`
-	Download    uint64   `json:"download"`
-	Start       string   `json:"start"`
-	Chains      []string `json:"chains"`
-	Rule        string   `json:"rule"`
-	RulePayload string   `json:"rulePayload"`
-	Metadata    struct {
-		Network         string `json:"network"`
-		Host            string `json:"host"`
-		DestinationIP   string `json:"destinationIP"`
-		DestinationPort any    `json:"destinationPort"` // строка или число — зависит от версии ядра
+	ID       string   `json:"id"`
+	Upload   uint64   `json:"upload"`
+	Download uint64   `json:"download"`
+	Start    string   `json:"start"`
+	Chains   []string `json:"chains"`
+	Metadata struct {
+		Network string `json:"network"`
 	} `json:"metadata"`
 }
 
@@ -346,7 +341,6 @@ func (s *Supervisor) pollConnections(ctx context.Context, set *model.Settings, m
 		groups[g.Name] = true
 	}
 	now := time.Now()
-	s.noteRecent(resp.Connections, ms.prev, nodes, groups)
 	rounds, next := analyzeConnections(resp.Connections, ms.prev, now, nodes, groups)
 	dt := now.Sub(ms.prevAt).Seconds()
 	first := ms.prevAt.IsZero()
@@ -509,43 +503,3 @@ func (s *Supervisor) finishScan(set *model.Settings, items []ScanItem) string {
 }
 
 func round1(v float64) float64 { return float64(int(v*10+0.5)) / 10 }
-
-// noteRecent запоминает новые соединения (которых не было в прошлом опросе) для списка «Соединения».
-func (s *Supervisor) noteRecent(conns []clashConn, prev map[string]connRec, nodes, groups map[string]bool) {
-	if s.Recent == nil {
-		return
-	}
-	const perPoll = 100
-	n := 0
-	for i := len(conns) - 1; i >= 0 && n < perPoll; i-- { // в ответе новые идут в конце
-		c := conns[i]
-		if _, seen := prev[c.ID]; seen {
-			continue
-		}
-		n++
-		direct, out := false, ""
-		for _, ch := range c.Chains {
-			if ch == "direct" {
-				direct = true
-			}
-		}
-		if direct {
-			out = "direct"
-		} else if out = leafNode(c.Chains, nodes, groups); out == "" && len(c.Chains) > 0 {
-			out = c.Chains[len(c.Chains)-1]
-		}
-		rule := c.Rule
-		if c.RulePayload != "" {
-			rule += " " + c.RulePayload
-		}
-		port := ""
-		if p := c.Metadata.DestinationPort; p != nil {
-			if f, ok := p.(float64); ok {
-				port = fmt.Sprintf("%d", int(f))
-			} else {
-				port = fmt.Sprint(p)
-			}
-		}
-		s.Recent.Seen(c.Metadata.Host, c.Metadata.DestinationIP, port, out, strings.TrimSpace(rule), direct)
-	}
-}

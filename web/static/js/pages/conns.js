@@ -18,57 +18,71 @@ function vpnOut(s) {
   return used || (s.groups.find((g) => g.type === 'selector') || s.groups[0] || s.nodes[0] || {}).name || '';
 }
 
-// Правило для адреса: домен с поддоменами или один IP. Ставится первым, чтобы его не перебили более широкие правила.
-function setRoute(c, out) {
+// Правило для адреса: домен с поддоменами (если он известен) или один IP. Ставится первым, чтобы его не перебили широкие правила.
+function setRoute(target, out) {
   const s = S.settings;
-  const type = isIP(c.dest) ? 'ip_cidr' : 'domain_suffix';
-  const value = type === 'ip_cidr' ? c.dest + (c.dest.includes(':') ? '/128' : '/32') : c.dest;
+  const type = isIP(target) ? 'ip_cidr' : 'domain_suffix';
+  const value = type === 'ip_cidr' ? target + (target.includes(':') ? '/128' : '/32') : target;
   const old = s.rules.find((r) => r.type === type && r.values && r.values.length === 1 && r.values[0] === value);
-  if (old) { old.outbound = out; s.rules.splice(s.rules.indexOf(old), 1); s.rules.unshift(old); } else s.rules.unshift({ type, values: [value], outbound: out, note: 'добавлено из «Соединений»' });
+  if (old) { old.outbound = out; s.rules.splice(s.rules.indexOf(old), 1); s.rules.unshift(old); } else s.rules.unshift({ type, values: [value], outbound: out, note: 'добавлено из «Ошибок соединений»' });
   st.touch();
 }
 
 export default async function (root) {
-  let items = [], core = '', onlyErr = false, alive = true, timer = 0;
+  let items = [], core = '', alive = true, timer = 0;
   const body = h('tbody');
   const info = h('div');
 
-  function actions(c) {
+  // Если за короткое время упали соединения к разным адресам с «нет маршрута / сеть недоступна», дело не в адресах:
+  // у роутера пропал интернет. Подсказываем это, чтобы не искать причину в правилах.
+  function outage() {
+    const net = items.filter((c) => c.kind === 'net');
+    if (net.length < 3) return null;
+    const last = Math.max(...net.map((c) => c.time));
+    const near = net.filter((c) => last - c.time < 120000);
+    if (near.length < 3) return null;
+    return near.reduce((a, c) => a + c.count, 0) + ' неудачных соединений к ' + near.length + ' разным адресам с ошибкой «нет маршрута» или «сеть недоступна», последнее ' + ago(last) + '.';
+  }
+
+  function action(c) {
     const s = S.settings;
-    const out = vpnOut(s);
+    const target = c.domain || c.dest;
+    if (c.kind === 'net') return h('span', { class: 'small mute' }, 'причина не в адресе');
     if (c.via === 'direct') {
+      const out = vpnOut(s);
       if (!out) return h('span', { class: 'small mute' }, 'нет узла или группы для VPN');
-      return h('button', { class: 'btn sm', onclick: () => { setRoute(c, out); toast('Правило добавлено: ' + c.dest + ' → ' + out + '. Сохраните настройки.', 'ok', 8000); draw(); } }, 'Через VPN');
+      return h('button', { class: 'btn sm', onclick: () => { setRoute(target, out); toast('Правило добавлено: ' + target + ' → ' + out + '. Сохраните настройки.', 'ok', 8000); } }, 'Отправлять через VPN');
     }
-    return h('button', { class: 'btn sm', onclick: () => { setRoute(c, 'direct'); toast('Правило добавлено: ' + c.dest + ' → напрямую. Сохраните настройки.', 'ok', 8000); draw(); } }, 'Напрямую');
+    return h('button', { class: 'btn sm', onclick: () => { setRoute(target, 'direct'); toast('Правило добавлено: ' + target + ' → напрямую. Сохраните настройки.', 'ok', 8000); } }, 'Отправлять напрямую');
   }
 
   function draw() {
     clear(body);
     clear(info);
-    const list = (onlyErr ? items.filter((c) => !c.ok) : items).slice(0, onlyErr ? 60 : 30);
     if (core && core !== 'running') info.append(note('warn', 'Ядро не запущено, список обновляется только пока оно работает.'));
-    if (!list.length) {
-      body.append(h('tr', h('td', { colspan: 6, class: 'mute' }, onlyErr ? 'Ошибок соединений нет.' : 'Соединений пока не было. Список заполнится, когда через ядро пойдёт трафик.')));
+    const o = outage();
+    if (o) info.append(note('warn', 'Похоже, у роутера пропадал интернет: ' + o + ' Эти ошибки вызваны обрывом связи, а не настройками маршрутов.'));
+    if (!items.length) {
+      body.append(h('tr', h('td', { colspan: 5, class: 'mute' }, 'Ошибок соединений нет.')));
       return;
     }
-    for (const c of list) {
-      const where = c.via === 'direct' ? badge('напрямую', '') : badge('VPN', 'acc');
-      const res = c.ok ? badge('открыто', 'ok') : badge('ошибка', 'err');
+    for (const c of items) {
       body.append(h('tr',
         h('td', { class: 'mono', style: 'white-space:nowrap' }, ago(c.time)),
-        h('td', { style: 'overflow-wrap:anywhere' }, h('div', { class: 'nb' }, c.dest + (c.port ? ':' + c.port : '')),
-          c.ip && c.ip !== c.dest ? h('div', { class: 'small mute mono' }, c.ip) : null),
-        h('td', where, c.via === 'proxy' && c.out ? h('div', { class: 'small mute' }, c.out) : null, c.rule ? h('div', { class: 'small mute' }, 'правило: ' + c.rule) : null),
-        h('td', res, c.count > 1 ? h('span', { class: 'small mute' }, ' ×' + c.count) : null,
-          c.error ? h('div', { class: 'small' }, c.error) : null, c.raw ? h('div', { class: 'small mute mono', style: 'overflow-wrap:anywhere' }, c.raw) : null),
-        h('td', actions(c))));
+        h('td', { style: 'overflow-wrap:anywhere' },
+          h('div', { class: 'nb' }, (c.domain || c.dest) + (c.port ? ':' + c.port : '')),
+          c.domain && c.ip ? h('div', { class: 'small mute mono' }, c.ip) : null,
+          c.client ? h('div', { class: 'small mute' }, 'запросило устройство ' + c.client) : null),
+        h('td', c.via === 'direct' ? badge('напрямую', '') : badge('VPN', 'acc'), c.via === 'proxy' ? h('div', { class: 'small mute' }, c.out) : null),
+        h('td', badge('ошибка', 'err'), c.count > 1 ? h('span', { class: 'small mute' }, ' ×' + c.count) : null,
+          c.error ? h('div', { class: 'small' }, c.error) : null, h('div', { class: 'small mute mono', style: 'overflow-wrap:anywhere' }, c.raw)),
+        h('td', action(c))));
     }
   }
 
   async function load() {
     try {
-      const r = await get('api/recent-conns');
+      const r = await get('api/conn-errors');
       items = r.items || [];
       core = r.core || '';
       draw();
@@ -76,16 +90,14 @@ export default async function (root) {
   }
   function tick() { clearTimeout(timer); load().finally(() => { if (alive) timer = setTimeout(tick, 4000); }); }
 
-  apd(root, pageHead('Соединения', 'Куда недавно ходил трафик: напрямую или через VPN, и чем закончилось. Если адрес пошёл не туда, нажмите кнопку — панель добавит правило.'),
+  apd(root, pageHead('Ошибки соединений', 'Какие соединения ядру не удалось открыть: адрес, выход (напрямую или через VPN) и причина.'),
     why('Как это работает и зачем нужно',
-      h('p', null, 'Здесь последние адреса, с которыми ядро открывало соединения (30 штук; ошибки хранятся дольше). Видно, пошёл ли адрес напрямую или через VPN и по какому правилу. Нужно это, чтобы быстро найти сайт, который открывается не так, как вы хотите.'),
-      h('p', null, 'Ошибки открытия соединений («нет маршрута», «таймаут») ядро пишет сотнями, когда пропадает интернет. Чтобы не засорять колокольчик, они собираются здесь: одна строка на адрес и счётчик повторов.'),
-      h('p', null, 'Кнопка «Через VPN» или «Напрямую» добавляет правило в начало списка маршрутизации (для домена — вместе с поддоменами, для IP — только этот адрес). Правило применится после сохранения настроек. Убрать его можно на странице «Маршрутизация».'),
-      h('p', null, 'Список хранится только в памяти и очищается при перезапуске панели.')),
-    h('div', { class: 'row', style: 'margin:10px 0' },
-      h('label', { class: 'row' }, h('input', { type: 'checkbox', onchange: (e) => { onlyErr = e.target.checked; draw(); } }), ' Только ошибки')),
+      h('p', null, 'Когда ядро не может открыть соединение, оно пишет в журнал строку вроде «open connection to … using outbound/direct … no route to host». Здесь такие ошибки собраны по адресам: одна строка на адрес и выход, рядом счётчик повторов. Хранятся последние 30, только в памяти — после перезапуска панели список пуст.'),
+      h('p', null, 'Если DNS-журнал включён, рядом с адресом видно имя, которое в него разрешилось, и устройство, которое его спрашивало. Так понятно, какой сайт и чьё приложение вызвали ошибку.'),
+      h('p', null, '«Нет маршрута» или «сеть недоступна» у разных адресов подряд означает, что у роутера пропал интернет, а не что с адресами что-то не так. «Нет ответа за отведённое время» — адрес не отвечает или блокируется: если он шёл напрямую, его можно отправить через VPN кнопкой справа (и наоборот). Правило добавляется первым в маршрутизацию и применится после сохранения настроек; убрать его можно на странице «Маршрутизация».'),
+      h('p', null, 'В колокольчик такие ошибки не попадают: при обрыве интернета их сотни.')),
     info,
-    h('div', { class: 'tw' }, h('table', h('thead', h('tr', ['Когда', 'Адрес', 'Куда пошёл', 'Результат', ''].map((t) => h('th', t)))), body)));
+    h('div', { class: 'tw' }, h('table', h('thead', h('tr', ['Когда', 'Адрес', 'Выход', 'Причина', ''].map((t) => h('th', t)))), body)));
   tick();
   return () => { alive = false; clearTimeout(timer); };
 }

@@ -6,7 +6,7 @@ import { initI18n, lang, nextLang, setLang, tr, LANGS } from './i18n.js';
 
 const S = st.S;
 const ROUTES = [
-  ['dashboard', 'Обзор'], ['nodes', 'Узлы и VPN'], ['groups', 'Группы'], ['stats', 'Статистика'], ['conns', 'Соединения'],
+  ['dashboard', 'Обзор'], ['nodes', 'Узлы и VPN'], ['groups', 'Группы'], ['stats', 'Статистика'], ['conns', 'Ошибки соединений'],
   ['routing', 'Маршрутизация'], ['dns', 'DNS'], ['dnslog', 'DNS-запросы'], ['network', 'Входящие, TUN, сеть'], ['proxies', 'Прокси'],
   ['config', 'Конфигурация'], ['logs', 'Логи'], ['components', 'Компоненты'], ['system', 'Система'],
 ];
