@@ -412,7 +412,7 @@
 "Вход не включён:": "Sign-in is not enabled:",
 "Вход по паролю root включён": "Sign-in with the root password is enabled",
 "Входящие порты": "Inbound ports",
-"Входящие, TUN и сеть": "Inbounds, TUN and network",
+"Входящие, TUN и сеть": "Inbounds, TUN, network",
 "Входящие, TUN, сеть": "Inbounds, TUN, network",
 "Вы задаёте узел при запуске и переключаете его на странице «Обзор».": "Set the node used at startup and switch it on the \"Overview\" page.",
 "Вы сами переключаете выход на странице «Обзор» или через Clash API. Можно задать участника, который будет выбран после запуска ядра.": "Choose the outbound on the \"Overview\" page or through the Clash API. You can set which member is selected when the core starts.",
@@ -2098,5 +2098,8 @@
 "нет маршрута до адреса: у роутера пропал интернет либо адрес недоступен": "no route to the address: the router lost internet or the address is unreachable",
 "сеть недоступна: у роутера нет подключения к интернету": "network unreachable: the router has no internet connection",
 "у роутера нет основного интерфейса: интернет ещё не поднялся": "the router has no default interface: the internet is not up yet",
-"нет ответа за отведённое время: адрес не отвечает или блокируется": "no response within the time limit: the address does not answer or is blocked"
+"нет ответа за отведённое время: адрес не отвечает или блокируется": "no response within the time limit: the address does not answer or is blocked",
+"Сеть и трафик": "Network and traffic",
+"Диагностика": "Diagnostics",
+"Управление": "Management"
 }

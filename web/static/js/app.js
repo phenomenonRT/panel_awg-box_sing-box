@@ -6,9 +6,17 @@ import { initI18n, lang, nextLang, setLang, tr, LANGS } from './i18n.js';
 
 const S = st.S;
 const ROUTES = [
-  ['dashboard', 'Обзор'], ['nodes', 'Узлы и VPN'], ['groups', 'Группы'], ['stats', 'Статистика'], ['conns', 'Ошибки соединений'],
-  ['routing', 'Маршрутизация'], ['dns', 'DNS'], ['dnslog', 'DNS-запросы'], ['network', 'Входящие, TUN, сеть'], ['proxies', 'Прокси'],
-  ['config', 'Конфигурация'], ['logs', 'Логи'], ['components', 'Компоненты'], ['system', 'Система'],
+  ['dashboard', 'Обзор'], ['nodes', 'Узлы и VPN'], ['groups', 'Группы'], ['stats', 'Статистика'],
+  ['routing', 'Маршрутизация'], ['dns', 'DNS'], ['dnslog', 'DNS-запросы'], ['network', 'Входящие, TUN и сеть'], ['proxies', 'Прокси'],
+  ['conns', 'Ошибки соединений'], ['config', 'Конфигурация'], ['logs', 'Логи'], ['components', 'Компоненты'], ['system', 'Система'],
+];
+// Как разделы сгруппированы в боковом меню. Маршруты и адреса страниц от этого не зависят.
+const NAV = [
+  ['Общее', ['dashboard', 'stats']],
+  ['Подключения', ['nodes', 'groups', 'proxies']],
+  ['Сеть и трафик', ['routing', 'dns', 'network']],
+  ['Диагностика', ['conns', 'dnslog', 'logs']],
+  ['Управление', ['config', 'components', 'system']],
 ];
 const app = document.getElementById('app');
 let main = null, barEl = null, statusTimer = 0, cleanup = null, token = 0, started = false, unsub = null, alerts = null;
@@ -83,7 +91,10 @@ function startApp() {
   const coreB = h('span', { class: 'badge acc' });
   const verB = h('span', { class: 'ver', title: 'Версия панели' });
   const burger = h('button', { class: 'btn sm icon burger', 'aria-label': 'Меню', onclick: () => document.body.classList.toggle('nav') }, '☰');
-  const nav = h('nav', { class: 'side', 'aria-label': 'Разделы' }, ROUTES.map(([id, t]) => h('a', { href: '#/' + id, 'data-r': id, onclick: () => document.body.classList.remove('nav') }, t)));
+  const titleOf = (id) => ROUTES.find((r) => r[0] === id)[1];
+  const nav = h('nav', { class: 'side', 'aria-label': 'Разделы' }, NAV.map(([group, ids]) => h('div', { class: 'navg' },
+    h('div', { class: 'navh' }, group),
+    ids.map((id) => h('a', { href: '#/' + id, 'data-r': id, title: titleOf(id), onclick: () => document.body.classList.remove('nav') }, titleOf(id))))));
   main = h('main', { id: 'main', tabindex: '-1' });
   alerts = bell();
   barEl = h('div', { id: 'bar', hidden: true });
