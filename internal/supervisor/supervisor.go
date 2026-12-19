@@ -113,6 +113,7 @@ type Supervisor struct {
 	Logs     *LogBuffer
 	DNS      *DNSLog      // журнал DNS-запросов, собранный из журнала ядра
 	Alerts   *Alerts      // последние ошибки для колокольчика в интерфейсе
+	Hosts    *HostMap     // какой домен и какое устройство стояли за адресом (по соединениям ядра)
 	ConnErrs *ConnErrors  // ошибки открытия соединений: адрес, выход, причина
 	Stats    *stats.Stats // статистика узлов и переключений групп (только в памяти)
 	scan     scanner      // обход узлов проверкой загрузки по требованию
@@ -157,7 +158,7 @@ type Supervisor struct {
 
 // New создаёт супервизор. getSettings вызывается при автоперезапуске.
 func New(info platform.Info, inst *installer.Installer, getSettings func() *model.Settings) *Supervisor {
-	s := &Supervisor{Info: info, Inst: inst, Logs: NewLogBuffer(2000), DNS: NewDNSLog(3000), Alerts: &Alerts{}, ConnErrs: &ConnErrors{}, Stats: stats.New(), getSet: getSettings}
+	s := &Supervisor{Info: info, Inst: inst, Logs: NewLogBuffer(2000), DNS: NewDNSLog(3000), Alerts: &Alerts{}, ConnErrs: &ConnErrors{}, Hosts: &HostMap{}, Stats: stats.New(), getSet: getSettings}
 	s.Logs.Hook(s.Alerts.Add)
 	s.Logs.Hook(s.ConnErrs.AddLog)
 	s.Logs.Hook(func(line string) {

@@ -266,7 +266,10 @@ type clashConn struct {
 	Start    string   `json:"start"`
 	Chains   []string `json:"chains"`
 	Metadata struct {
-		Network string `json:"network"`
+		Network       string `json:"network"`
+		Host          string `json:"host"`
+		DestinationIP string `json:"destinationIP"`
+		SourceIP      string `json:"sourceIP"`
 	} `json:"metadata"`
 }
 
@@ -341,6 +344,9 @@ func (s *Supervisor) pollConnections(ctx context.Context, set *model.Settings, m
 		groups[g.Name] = true
 	}
 	now := time.Now()
+	for _, c := range resp.Connections {
+		s.Hosts.Note(c.Metadata.DestinationIP, c.Metadata.Host, c.Metadata.SourceIP)
+	}
 	rounds, next := analyzeConnections(resp.Connections, ms.prev, now, nodes, groups)
 	dt := now.Sub(ms.prevAt).Seconds()
 	first := ms.prevAt.IsZero()
