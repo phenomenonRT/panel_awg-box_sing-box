@@ -67,40 +67,25 @@ export default async function (root) {
   }
 
   // ---- Clash: трафик, прокси, подключения ----
-  const hist = { up: [], down: [] };
   let clashOn = null, trafficStarted = false;
   const ui = {};
   function buildClash() {
     ui.up = h('div', { class: 'big' }, '—'); ui.down = h('div', { class: 'big' }, '—');
-    const NS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('class', 'spark'); svg.setAttribute('viewBox', '0 0 120 40'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
-    ui.spUp = document.createElementNS(NS, 'polyline'); ui.spUp.setAttribute('stroke', 'var(--warn)');
-    ui.spDown = document.createElementNS(NS, 'polyline'); ui.spDown.setAttribute('stroke', 'var(--accent)');
-    svg.append(ui.spUp, ui.spDown);
     ui.tot = h('div', { class: 'small mute' });
     ui.proxies = h('div', { class: 'card' }, h('h2', 'Выбор узла'), spinner());
     ui.conns = h('div');
     clear(clashBox).append(
       h('div', { class: 'card' }, h('h2', 'Трафик'),
         h('div', { class: 'row', style: 'gap:28px' }, h('div', h('div', { class: 'small mute' }, '↑ отдача'), ui.up), h('div', h('div', { class: 'small mute' }, '↓ загрузка'), ui.down)),
-        svg, ui.tot),
+        ui.tot),
       ui.proxies, ui.conns);
-  }
-  function drawSpark() {
-    const max = Math.max(1024, ...hist.up, ...hist.down);
-    const pts = (a) => a.map((v, i) => (i * 2) + ',' + (38 - v / max * 36).toFixed(1)).join(' ');
-    ui.spUp.setAttribute('points', pts(hist.up)); ui.spDown.setAttribute('points', pts(hist.down));
   }
   async function startTraffic() {
     if (trafficStarted) return; trafficStarted = true;
     try {
       await streamJSON('api/clash/traffic', (o) => {
         if (!alive || !ui.up) return;
-        hist.up.push(o.up || 0); hist.down.push(o.down || 0);
-        if (hist.up.length > 60) { hist.up.shift(); hist.down.shift(); }
         ui.up.textContent = fmtBytes(o.up) + '/с'; ui.down.textContent = fmtBytes(o.down) + '/с';
-        drawSpark();
       }, ctl.signal);
     } catch (e) { /* ядро остановлено — ничего страшного */ }
     trafficStarted = false;
