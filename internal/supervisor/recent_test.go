@@ -89,6 +89,8 @@ func TestHostMapFillsDomainWithoutDNSLog(t *testing.T) {
 	var nilMap HostMap
 	if d, _ := nilMap.Lookup("9.9.9.9"); d != "" {
 		t.Fatal("пустая карта")
+	}
+}
 
 func TestConnErrorsUDPListenFailure(t *testing.T) {
 	r := &ConnErrors{}
