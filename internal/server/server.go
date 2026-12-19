@@ -184,6 +184,15 @@ func (s *Server) Handler() http.Handler {
 		items := s.Sup.ConnErrs.List()
 		for i := range items {
 			items[i].Domain, items[i].Client = s.Sup.DNS.LookupIP(items[i].IP)
+			if items[i].Domain == "" || items[i].Client == "" {
+				d, c := s.Sup.Hosts.Lookup(items[i].IP)
+				if items[i].Domain == "" {
+					items[i].Domain = d
+				}
+				if items[i].Client == "" {
+					items[i].Client = c
+				}
+			}
 		}
 		ok(w, map[string]any{"items": items, "core": s.Sup.Status().State})
 	}, true)

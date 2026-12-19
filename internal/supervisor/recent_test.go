@@ -72,6 +72,26 @@ func TestDNSLookupIP(t *testing.T) {
 	}
 }
 
+func TestHostMapFillsDomainWithoutDNSLog(t *testing.T) {
+	h := &HostMap{}
+	h.Note("95.163.218.220", "vk.com", "192.168.3.10")
+	h.Note("1.2.3.4", "", "192.168.3.10")        // без имени не запоминается
+	h.Note("5.6.7.8", "5.6.7.8", "192.168.3.10") // имя-IP не считается именем
+	if d, c := h.Lookup("95.163.218.220"); d != "vk.com" || c != "192.168.3.10" {
+		t.Fatalf("%q %q", d, c)
+	}
+	if d, _ := h.Lookup("1.2.3.4"); d != "" {
+		t.Fatal("пустое имя не должно запоминаться")
+	}
+	if d, _ := h.Lookup("5.6.7.8"); d != "" {
+		t.Fatal("IP вместо имени не должен запоминаться")
+	}
+	var nilMap HostMap
+	if d, _ := nilMap.Lookup("9.9.9.9"); d != "" {
+		t.Fatal("пустая карта")
+	}
+}
+
 func TestConnErrorsUDPListenFailure(t *testing.T) {
 	r := &ConnErrors{}
 	line := "ERROR [1 1s] connection: listen packet connection using  using outbound/direct[direct]: listen udp4 :0: no route to internet"
