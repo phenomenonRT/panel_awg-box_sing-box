@@ -520,3 +520,29 @@ input[type=radio]{accent-color:var(--accent);width:16px;height:16px;cursor:point
 .sthead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
 .sthead .grow{flex:1}
 .stkey{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:anywhere;padding:6px 8px;background:var(--surface2);border-radius:6px}
+
+/* «Все соединения» */
+:root{--lv1:#d97757;--lv2:#4f8cf0;--lv3:#3aa776}
+.lv-sum{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0 0 12px;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r,10px)}
+.lv-sum .btn{margin-left:auto}
+.lv-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-bottom:12px}
+.lv-card{padding:0;display:flex;flex-direction:column;min-width:0}
+.lv-ch{display:flex;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line);font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.lv-cb{display:flex;align-items:center;gap:14px;padding:12px 14px}
+.lv-donut{position:relative;width:96px;height:96px;flex:none}
+.lv-dn{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.lv-dn b{font-size:18px}.lv-dn span{font-size:10px;color:var(--mute);text-transform:uppercase}
+.lv-leg{flex:1;min-width:0;display:grid;gap:4px;font-size:12.5px}
+.lv-lr{display:flex;align-items:center;gap:7px;min-width:0}.lv-lr i{width:9px;height:9px;border-radius:2px;flex:none}
+.lv-ln{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lv-lr em{font-style:normal;color:var(--mute);font-size:11.5px}
+.lv-list{max-height:190px;overflow-y:auto;border-top:1px solid var(--line)}
+.lv-row{display:flex;justify-content:space-between;gap:10px;width:100%;padding:7px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.lv-row:hover{background:var(--surface2)}
+.lv-rn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lv-rv{flex:none;color:var(--mute);font-size:11.5px}
+.lvt{width:100%;font-size:12.5px;border-collapse:collapse}
+.lvt th{padding:7px 9px;text-align:left;font-size:12px;font-weight:600;color:var(--mute);white-space:nowrap}
+.lvt td{padding:5px 9px;vertical-align:middle;line-height:1.35}
+.lvt td:first-child,.lvt th:first-child{width:1%;padding-right:2px}
+.lvt tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--surface2) 48%,var(--surface))}
+.lvt tbody tr:hover td{background:var(--accent-soft)}
+.lvt .num{text-align:right}
