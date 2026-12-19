@@ -1,9 +1,9 @@
-// Личная настройка этого браузера: показывать ли названия категорий в боковом меню.
+// Личная настройка этого браузера: показывать ли названия категорий в боковом меню (по умолчанию скрыты).
 // Хранится в браузере, на роутер не отправляется и «Сохранить» не требует.
 const KEY = 'cp-nav-heads';
 
 export function navHeads() {
-  try { return localStorage.getItem(KEY) !== '0'; } catch (e) { return true; }
+  try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; }
 }
 
 export function applyNavHeads() {
@@ -11,6 +11,6 @@ export function applyNavHeads() {
 }
 
 export function setNavHeads(on) {
-  try { on ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, '0'); } catch (e) { /* хранилище недоступно */ }
+  try { on ? localStorage.setItem(KEY, '1') : localStorage.removeItem(KEY); } catch (e) { /* хранилище недоступно */ }
   applyNavHeads();
 }
