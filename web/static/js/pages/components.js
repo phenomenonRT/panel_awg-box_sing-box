@@ -1,6 +1,7 @@
 import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, sel, chk, num, lines, toast, toastErr, confirmBox } from '../ui.js';
 import { get, post } from '../api.js';
 import * as st from '../state.js';
+import { pctRing } from '../rings.js';
 
 const S = st.S;
 const CORES = {
@@ -34,19 +35,14 @@ export default async function (root) {
     const need = sg.need_mb || {};
     const free = sg.free_mb == null ? 0 : sg.free_mb;
     const marks = ORDER.map((id) => [CORES[id].name, need[id] || 0]).filter((m) => m[1] > 0);
-    const scale = Math.max(...marks.map((m) => m[1])) * 1.25; // шкала по самому большому компоненту; больше свободного места — заполнено целиком
-    const fill = h('i'); fill.style.width = Math.min(100, free / scale * 100) + '%';
-    const track = h('div', { class: 'meter-track', role: 'img', 'aria-label': 'Свободно ' + free + ' МБ' }, fill);
     const labels = h('div', { class: 'meter-marks' });
     for (const [n, v] of marks.slice().sort((x, y) => x[1] - y[1])) {
-      const t = h('b', { class: 'tick ' + (free >= v ? 'fit' : 'nofit'), title: n + ': около ' + v + ' МБ' }); t.style.left = Math.min(98, v / scale * 100) + '%';
-      track.append(t);
       labels.append(h('span', { class: free >= v ? 'fit' : 'nofit' }, n + ' — ' + v + ' МБ'));
     }
     clear(meterBox).append(h('div', { class: 'meter' },
       h('div', { class: 'meter-head' }, h('b', 'Свободно ' + (sg.free_mb == null ? '—' : free + ' МБ')),
         h('span', { class: 'mute small' }, 'Ядра ставятся в ', h('code', sg.dir || '—'), ' — каталог меняется ниже')),
-      track, labels));
+      labels));
   }
 
   function draw() {
@@ -121,12 +117,10 @@ export default async function (root) {
   function drawJob(j) {
     clear(jobBox);
     if (!j || (!j.running && !j.finished && !j.stage)) return;
-    const bar = h('i'); bar.style.width = Math.min(100, j.percent || 0) + '%';
     jobBox.append(h('div', { class: 'card' }, h('h2', 'Установка ' + st.coreName(j.core)),
       j.error ? note('err', j.error) : null,
       j.warning ? note('warn', j.warning) : null,
-      h('div', { class: 'row small', style: 'margin-bottom:6px' }, j.running ? h('span', { class: 'spin' }) : null, h('span', j.message || j.stage || ''), h('span', { class: 'grow' }), h('span', (j.percent || 0) + '%')),
-      h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(j.percent || 0) }, bar)));
+      h('div', { class: 'row small', style: 'margin-bottom:2px' }, j.running ? h('span', { class: 'spin' }) : null, h('span', j.message || j.stage || ''), h('span', { class: 'grow' }), pctRing(j.percent || 0, { size: 52, label: 'Установка', tone: j.error ? 'var(--err)' : 'var(--accent)' }))));
   }
 
   async function depLoad() {

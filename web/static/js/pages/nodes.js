@@ -2,6 +2,7 @@ import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, pw, lines
 import { get, post } from '../api.js';
 import * as st from '../state.js';
 import { loadAwgStates, awgBadge, delayClass } from '../awgstatus.js';
+import { pctRing } from '../rings.js';
 import { pickNodes, applyFilter, coreSupports } from '../importfilter.js';
 import { MODES, DEFAULT_PROBE, modeOpts, probePick, newGroup } from '../groupkit.js';
 
@@ -575,9 +576,8 @@ export default async function (root) {
       const used = (i.upload || 0) + (i.download || 0);
       if (i.total > 0) {
         const pct = Math.min(100, used / i.total * 100), left = Math.max(0, i.total - used);
-        rows.push(h('div', label('Трафик: '), 'использовано ', h('b', fmtBytes(used)), ' из ', h('b', fmtBytes(i.total)), ' (' + (pct > 0 && pct < 1 ? '<1' : Math.round(pct)) + '%), осталось ', fmtBytes(left)),
-          h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Использовано трафика', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(pct)) },
-            h('i', { style: 'width:' + pct + '%' + (pct >= 90 ? ';background:var(--err)' : pct >= 75 ? ';background:var(--warn)' : '') })));
+        rows.push(h('div', { class: 'row', style: 'gap:12px;align-items:center;flex-wrap:nowrap' }, pctRing(pct, { size: 46, label: 'Использовано трафика' }),
+          h('div', label('Трафик: '), 'использовано ', h('b', fmtBytes(used)), ' из ', h('b', fmtBytes(i.total)), ' (' + (pct > 0 && pct < 1 ? '<1' : Math.round(pct)) + '%), осталось ', fmtBytes(left))));
       } else rows.push(h('div', label('Трафик: '), 'использовано ', h('b', fmtBytes(used)), ', лимит не задан'));
     }
     if (i.has_expire) rows.push(h('div', label('Срок: '), i.expire ? expireText(i.expire) : 'без ограничения'));
