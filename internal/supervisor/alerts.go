@@ -59,7 +59,7 @@ func (a *Alerts) Add(line string) {
 			return
 		}
 		// ошибки открытия соединений идут сотнями при обрыве интернета: они собираются в «Соединениях»
-		if connFailRe.MatchString(m[1]) {
+		if IsConnFailure(m[1]) {
 			return
 		}
 		source, text = "core", m[1]
