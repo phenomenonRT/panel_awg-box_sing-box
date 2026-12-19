@@ -55,16 +55,24 @@ type ConnErrors struct {
 // open connection to 95.163.218.220:443 using outbound/direct[direct]: dial tcp …: connect: no route to host
 var connFailRe = regexp.MustCompile(`open connection to (\S+) using outbound/([^\[\s]+)\[([^\]]*)\]: (.+)$`)
 
+// listen packet connection using  using outbound/direct[direct]: listen udp4 :0: no route to internet
+// (UDP-сокет не открылся: адреса назначения в такой ошибке нет; ядро само задваивает «using»)
+var udpFailRe = regexp.MustCompile(`listen packet connection using\s+(?:using\s+)?outbound/([^\[\s]+)\[([^\]]*)\]: (.+)$`)
+
+// udpDest — как подписана строка без адреса назначения.
+const udpDest = "UDP-соединение (адрес не указан)"
+
 // IsConnFailure: строка журнала — ошибка открытия соединения (её разберёт ConnErrors, колокольчик её пропускает).
 func IsConnFailure(line string) bool {
-	return strings.Contains(line, "open connection to ") && connFailRe.MatchString(line)
+	return (strings.Contains(line, "open connection to ") && connFailRe.MatchString(line)) ||
+		(strings.Contains(line, "listen packet connection") && udpFailRe.MatchString(line))
 }
 
 // connErrorKind переводит типичные ошибки в вид и понятные слова.
 func connErrorKind(raw string) (kind, text string) {
 	l := strings.ToLower(raw)
 	switch {
-	case strings.Contains(l, "no route to host"):
+	case strings.Contains(l, "no route to host"), strings.Contains(l, "no route to internet"):
 		return ConnKindNet, "нет маршрута до адреса: у роутера пропал интернет либо адрес недоступен"
 	case strings.Contains(l, "network is unreachable"):
 		return ConnKindNet, "сеть недоступна: у роутера нет подключения к интернету"
@@ -82,23 +90,32 @@ func connErrorKind(raw string) (kind, text string) {
 
 // AddLog разбирает строку журнала ядра; ошибки открытия соединений запоминает.
 func (e *ConnErrors) AddLog(line string) {
-	if !strings.Contains(line, "open connection to ") {
+	var host, port, out, raw string
+	switch {
+	case strings.Contains(line, "open connection to "):
+		m := connFailRe.FindStringSubmatch(line)
+		if m == nil {
+			return
+		}
+		var err error
+		if host, port, err = net.SplitHostPort(m[1]); err != nil {
+			host, port = m[1], ""
+		}
+		out, raw = m[2], m[4]
+	case strings.Contains(line, "listen packet connection"):
+		m := udpFailRe.FindStringSubmatch(line)
+		if m == nil {
+			return
+		}
+		host, out, raw = udpDest, m[1], m[3]
+	default:
 		return
 	}
-	m := connFailRe.FindStringSubmatch(line)
-	if m == nil {
-		return
-	}
-	host, port, err := net.SplitHostPort(m[1])
-	if err != nil {
-		host, port = m[1], ""
-	}
-	raw := m[4]
 	if rs := []rune(raw); len(rs) > connErrText {
 		raw = string(rs[:connErrText]) + "…"
 	}
-	c := ConnError{Dest: host, Port: port, Via: "proxy", Out: m[2], Raw: raw}
-	if m[2] == "direct" {
+	c := ConnError{Dest: host, Port: port, Via: "proxy", Out: out, Raw: raw}
+	if out == "direct" {
 		c.Via = "direct"
 	}
 	if net.ParseIP(host) != nil {

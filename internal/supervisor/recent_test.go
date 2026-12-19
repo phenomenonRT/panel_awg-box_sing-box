@@ -71,3 +71,22 @@ func TestDNSLookupIP(t *testing.T) {
 		t.Fatal("поиск по IP должен быть точным, а не по подстроке")
 	}
 }
+
+func TestConnErrorsUDPListenFailure(t *testing.T) {
+	r := &ConnErrors{}
+	line := "ERROR [1 1s] connection: listen packet connection using  using outbound/direct[direct]: listen udp4 :0: no route to internet"
+	if !IsConnFailure(line) {
+		t.Fatal("ошибка UDP-сокета должна распознаваться")
+	}
+	r.AddLog(line)
+	r.AddLog(line)
+	got := r.List()
+	if len(got) != 1 || got[0].Count != 2 || got[0].Via != "direct" || got[0].Kind != ConnKindNet || got[0].Dest != udpDest {
+		t.Fatalf("%+v", got)
+	}
+	a := &Alerts{}
+	a.Add(line)
+	if len(a.List()) != 0 {
+		t.Fatal("такая ошибка не должна попадать в колокольчик")
+	}
+}

@@ -47,6 +47,7 @@ export default async function (root) {
   function action(c) {
     const s = S.settings;
     const target = c.domain || c.dest;
+    if (c.dest.includes(' ')) return h('span', { class: 'small mute' }, 'адреса нет — правило не добавить');
     if (c.kind === 'net') return h('span', { class: 'small mute' }, 'причина не в адресе');
     if (c.via === 'direct') {
       const out = vpnOut(s);
