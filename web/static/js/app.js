@@ -9,14 +9,14 @@ const S = st.S;
 const ROUTES = [
   ['dashboard', 'Обзор'], ['nodes', 'Узлы и VPN'], ['groups', 'Группы'], ['stats', 'Статистика'],
   ['routing', 'Маршрутизация'], ['dns', 'DNS'], ['dnslog', 'DNS-запросы'], ['network', 'Входящие, TUN и сеть'], ['proxies', 'Прокси'],
-  ['conns', 'Ошибки соединений'], ['config', 'Конфигурация'], ['logs', 'Логи'], ['components', 'Компоненты'], ['system', 'Система'],
+  ['live', 'Все соединения'], ['conns', 'Ошибки соединений'], ['config', 'Конфигурация'], ['logs', 'Логи'], ['components', 'Компоненты'], ['system', 'Система'],
 ];
 // Как разделы сгруппированы в боковом меню. Маршруты и адреса страниц от этого не зависят.
 const NAV = [
   ['Общее', ['dashboard', 'stats']],
   ['Подключения', ['nodes', 'groups', 'proxies']],
   ['Сеть и трафик', ['routing', 'dns', 'network']],
-  ['Диагностика', ['conns', 'dnslog', 'logs']],
+  ['Диагностика', ['live', 'conns', 'dnslog', 'logs']],
   ['Управление', ['config', 'components', 'system']],
 ];
 const app = document.getElementById('app');
