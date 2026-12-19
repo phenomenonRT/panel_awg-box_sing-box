@@ -2103,5 +2103,5 @@
 "Диагностика": "Diagnostics",
 "Управление": "Management",
 "Показывать названия категорий в меню": "Show category names in the menu",
-"Подписи «Общее», «Подключения», «Сеть и трафик», «Диагностика», «Управление» над группами пунктов. Если выключить, группы останутся, но будут разделены только линией. Настройка действует в этом браузере и не требует сохранения.": "The \"General\", \"Connections\", \"Network and traffic\", \"Diagnostics\" and \"Management\" labels above the groups of items. If turned off, the groups stay but are separated only by a line. The setting applies in this browser and does not need saving."
+"Подписи «Общее», «Подключения», «Сеть и трафик», «Диагностика», «Управление» над группами пунктов. По умолчанию выключено: группы разделены только линией. Настройка действует в этом браузере и не требует сохранения.": "The \"General\", \"Connections\", \"Network and traffic\", \"Diagnostics\" and \"Management\" labels above the groups of items. Off by default: the groups are separated only by a line. The setting applies in this browser and does not need saving."
 }
