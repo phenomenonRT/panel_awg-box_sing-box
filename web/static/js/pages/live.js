@@ -1,5 +1,6 @@
 import { apd, h, clear, pageHead, field, badge, note, why, toastErr, confirmBox, fmtBytes, fmtDur } from '../ui.js';
 import { get, api } from '../api.js';
+import { tr } from '../i18n.js';
 import { ring, topParts } from '../rings.js';
 
 const SHOWN = 200; // строк таблицы за раз
@@ -60,7 +61,7 @@ export default async function (root) {
 
   function fillSelect(sel, key, values, label) {
     if (f[key] && !values.includes(f[key])) f[key] = '';
-    clear(sel).append(h('option', { value: '' }, 'Все'), values.map((v) => h('option', { value: v }, label ? label(v) : v)));
+    clear(sel).append(h('option', { value: '' }, tr('Все')), values.map((v) => h('option', { value: v }, tr(label ? label(v) : v))));
     sel.value = f[key];
   }
 
@@ -92,9 +93,9 @@ export default async function (root) {
     if (!list.length) return h('section', { class: 'card lv-card' }, head, h('div', { class: 'lv-empty' }, 'Нет данных'));
     const parts = topParts(list, 5);
     const tip = (g) => g.label + ': ' + g.n + ' соед. (' + pct(g.n, total) + ') · ↑ ' + fmtBytes(g.up) + ' · ↓ ' + fmtBytes(g.down);
-    const rows = parts.map((p) => h(p.rest ? 'div' : 'button', { class: 'lv-lr' + (!p.rest && f[key] === p.key ? ' on' : ''), type: p.rest ? null : 'button', title: p.rest ? null : 'Показать только эти соединения', onclick: p.rest ? null : () => onPick(p.key) },
+    const rows = parts.map((p) => h(p.rest ? 'div' : 'button', { class: 'lv-lr' + (!p.rest && f[key] === p.key ? ' on' : ''), type: p.rest ? null : 'button', title: tip(p) + (p.rest ? '' : ' — нажмите, чтобы показать только их'), onclick: p.rest ? null : () => onPick(p.key) },
       h('i', { style: 'background:' + p.color }), h('span', { class: 'lv-ln' }, p.label),
-      h('span', { class: 'lv-lv mono' }, p.n + ' · ' + pct(p.n, total)), h('span', { class: 'lv-lt mono' }, '↑ ' + fmtBytes(p.up) + ' ↓ ' + fmtBytes(p.down))));
+      h('span', { class: 'lv-lv mono' }, p.n + ' · ' + pct(p.n, total))));
     if (list.length < 2) {
       return h('section', { class: 'card lv-card' }, head, h('div', { class: 'lv-legend' }, rows), h('div', { class: 'small mute lv-note' }, 'Всё в одной группе, поэтому диаграмма не нужна.'));
     }
