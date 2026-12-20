@@ -158,6 +158,7 @@ function drawBar() {
 }
 window.addEventListener('beforeunload', (e) => { if (started && st.isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
+const WIDE = new Set(['live', 'conns']);
 // ---- маршрутизатор ----
 async function route() {
   if (!started) return;
@@ -165,6 +166,7 @@ async function route() {
   const def = ROUTES.find((r) => r[0] === name) || ROUTES[0];
   const my = ++token;
   document.body.classList.remove('nav');
+  main.classList.toggle('wide', WIDE.has(def[0])); // таблицы и диаграммы занимают всю ширину окна
   if (cleanup) { try { cleanup(); } catch (e) { /* ignore */ } cleanup = null; }
   document.querySelectorAll('.side a').forEach((a) => (a.getAttribute('data-r') === def[0] ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
   clear(main).append(spinner());

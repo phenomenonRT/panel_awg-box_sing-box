@@ -105,9 +105,6 @@ export default async function (root) {
     const buckets = h('div', { class: 'lv-buckets' }, list.slice(0, 60).map((g) => h('button', { type: 'button', class: 'lv-bk' + (f[key] === g.key ? ' on' : ''), title: tip(g) + ' — нажмите, чтобы показать только их', onclick: () => onPick(g.key) },
       h('i', { style: 'background:' + (colorOf.get(g.key) || 'var(--mute)') }), h('span', { class: 'lv-ln' }, g.label),
       h('span', { class: 'lv-lt mono' }, '↑' + fmtBytes(g.up) + ' · ↓' + fmtBytes(g.down)), h('b', { class: 'lv-cn mono' }, String(g.n)))));
-    if (list.length < 2) {
-      return h('section', { class: 'card lv-card' }, head, h('div', { class: 'lv-cb' }, h('div', { class: 'lv-legend' }, legend)), buckets, h('div', { class: 'small mute lv-note' }, 'Всё в одной группе, поэтому диаграмма не нужна.'));
-    }
     const chart = ring(parts.map((p) => ({ key: p.key, label: p.label, value: p.n, color: p.color, rest: p.rest, tip: tip(p) })), {
       size: kind === 'donut' ? 104 : 96, pie: kind === 'pie', name: title, center: { main: String(total), sub: 'соед.' }, onPick, active: f[key] || null });
     return h('section', { class: 'card lv-card' }, head, h('div', { class: 'lv-cb' }, chart, h('div', { class: 'lv-legend' }, legend)), buckets);
