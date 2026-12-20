@@ -44,7 +44,12 @@ export default async function (root) {
   const liveDot = h('span', { class: 'badge ok' }, 'в реальном времени');
   const liveBtn = h('button', { class: 'btn sm', type: 'button', onclick: () => { live = !live; liveBtn.textContent = live ? 'Пауза' : 'Продолжить'; liveDot.className = live ? 'badge ok' : 'badge'; liveDot.textContent = live ? 'в реальном времени' : 'на паузе'; if (live) tick(); } }, 'Пауза');
 
-  const ruleOf = (c) => c.rule ? c.rule + (c.rulePayload ? ' ' + c.rulePayload : '') : '—';
+  // Какое правило сработало и куда оно направило: «rule_set=geosite-youtube => route(Группа)»; без совпадения — «final».
+  const ruleOf = (c) => {
+    const ch = c.chains || [], to = ch.length ? ch[ch.length - 1] : '';
+    const r = !c.rule || /^(match|final)$/i.test(c.rule) ? 'final' : c.rule + (c.rulePayload ? '=' + c.rulePayload : '');
+    return r + (to ? ' => route(' + to + ')' : '');
+  };
   const match = (c) => {
     if (f.out && outOf(c) !== f.out) return false;
     if (f.net && netOf(c) !== f.net) return false;
