@@ -158,7 +158,7 @@ function drawBar() {
 }
 window.addEventListener('beforeunload', (e) => { if (started && st.isDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
-const WIDE = new Set(['live', 'conns']);
+const WIDE = new Set(['live', 'conns', 'stats', 'logs', 'dnslog']);
 // ---- маршрутизатор ----
 async function route() {
   if (!started) return;
