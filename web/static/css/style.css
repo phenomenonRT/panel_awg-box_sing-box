@@ -514,7 +514,7 @@ input[type=radio]{accent-color:var(--accent);width:16px;height:16px;cursor:point
 .stkey{font-family:ui-monospace,monospace;font-size:12px;overflow-wrap:anywhere;padding:6px 8px;background:var(--surface2);border-radius:6px}
 
 /* Круглая визуализация (единственный вид графиков) */
-:root{--lv1:#d97757;--lv2:#4f8cf0;--lv3:#3aa776;--lv4:#9b6bd6;--lv5:#d9a62e}
+:root{--lv1:#ee4a5f;--lv2:#1fa5b5;--lv3:#f4b52e;--lv4:#5b3fa0;--lv5:#8a94a6}
 .rg{position:relative;flex:none}
 .rg svg{display:block}
 .rg-seg{transition:opacity .15s}.rg-seg.dim{opacity:.3}
@@ -544,7 +544,27 @@ button.lv-lr{cursor:pointer}button.lv-lr:hover,.lv-lr.on{background:var(--accent
 .lvt{width:100%;font-size:12.5px;border-collapse:collapse}
 .lvt th{padding:7px 9px;text-align:left;font-size:12px;font-weight:600;color:var(--mute);white-space:nowrap}
 .lvt td{padding:5px 9px;vertical-align:middle;line-height:1.35}
-.lvt td:first-child,.lvt th:first-child{width:1%;padding-right:2px}
+.lvt td:first-child,.lvt th:first-child{width:1%}
 .lvt tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--surface2) 48%,var(--surface))}
 .lvt tbody tr:hover td{background:var(--accent-soft)}
 .lvt .num{text-align:right}
+
+.lv-cb .lv-lr{cursor:default}
+.lv-buckets{display:grid;gap:1px;max-height:210px;overflow:auto;padding:6px 8px 8px;border-top:1px solid var(--line)}
+.lv-bk{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto;gap:8px;align-items:center;width:100%;padding:5px 6px;border:0;border-radius:6px;background:none;color:var(--ink);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.lv-bk:hover,.lv-bk.on{background:var(--accent-soft)}
+.lv-bk i{width:8px;height:8px;border-radius:50%}
+.lv-bk .lv-lt{font-size:11px;color:var(--mute);white-space:nowrap}
+.lv-cn{min-width:2ch;text-align:right}
+.lv-proto{display:inline-block;padding:1px 7px;border-radius:5px;font-size:11px;font-weight:700;letter-spacing:.03em;background:color-mix(in srgb,var(--lv2) 16%,transparent);color:var(--lv2)}
+.lv-proto.udp{background:color-mix(in srgb,var(--lv4) 16%,transparent);color:var(--lv4)}
+.lvt th.sortable{padding:0}
+.lv-sort{all:unset;box-sizing:border-box;display:block;width:100%;padding:7px 9px;cursor:pointer;font:inherit;font-weight:600;color:var(--mute);white-space:nowrap}
+.lvt th.num .lv-sort{text-align:right}.lv-sort:hover,.lv-sort:focus-visible{color:var(--ink)}
+.lvt td:last-child{width:1%}
+.lv-bk>*{grid-area:auto}
+.lv-bk .lv-ln{font-size:12.5px}
+.lv-fcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.lvt td:nth-child(3){min-width:180px}
+.lvt td:nth-child(5){min-width:210px}.lvt td:nth-child(5) .badge{white-space:normal;overflow-wrap:anywhere;text-align:left}
+.lvt td:nth-child(2){white-space:nowrap}
