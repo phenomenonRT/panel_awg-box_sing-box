@@ -28,6 +28,7 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
 .side a:hover{background:var(--surface2);color:var(--ink)}
 .side a[aria-current=page]{background:var(--accent-soft);color:var(--accent);font-weight:600}
 main{padding:18px 20px 110px;max-width:1100px;width:100%}
+main.wide{max-width:none}
 .pagehead{margin-bottom:14px}.pagehead p{color:var(--mute);margin:0}
 .scrim{display:none}
 /* cards */
