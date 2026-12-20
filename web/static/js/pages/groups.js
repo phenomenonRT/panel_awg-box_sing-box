@@ -6,10 +6,17 @@ import { MODES, byPanel, modeOpts, DEFAULT_PROBE, probePick, newGroup } from '..
 
 const S = st.S;
 
+// Свёрнутые группы запоминаются в браузере (по имени группы).
+const FOLD_KEY = 'cp-grp-fold';
+const loadFold = () => { try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || '[]')); } catch (e) { return new Set(); } };
+const saveFold = (set) => { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...set])); } catch (e) { /* хранилище недоступно */ } };
+
 export default async function (root) {
   const s = S.settings;
   const top = h('div');
   const list = h('div');
+  const folded = loadFold();
+  const setFold = (name, on) => { if (on) folded.add(name); else folded.delete(name); saveFold(folded); draw(); };
   const more = h('div', { class: 'row', style: 'margin:12px 0' });
   const enabledNodes = () => s.nodes.filter((n) => !n.disabled).map((n) => n.name);
   const taken = (except) => new Set([...s.nodes.map((n) => n.name), ...s.groups.map((g) => g.name), 'direct', 'block'].filter((x) => x !== except));
@@ -51,6 +58,11 @@ export default async function (root) {
   function draw() {
     drawTop();
     clear(list);
+    if (s.groups.length > 1) {
+      const all = s.groups.every((g) => folded.has(g.name));
+      list.append(h('div', { class: 'row', style: 'justify-content:flex-end;margin:0 0 8px' },
+        h('button', { class: 'btn sm', type: 'button', onclick: () => { if (all) folded.clear(); else s.groups.forEach((g) => folded.add(g.name)); saveFold(folded); draw(); } }, all ? 'Развернуть все' : 'Свернуть все')));
+    }
     const subs = s.groups.map((g, i) => [g, i]).filter(([g]) => st.subscriptionOf(g.name));
     const plain = s.groups.map((g, i) => [g, i]).filter(([g]) => !st.subscriptionOf(g.name));
     if (subs.length) {
@@ -138,8 +150,10 @@ export default async function (root) {
     const automatic = g.type !== 'selector';
     if (g.type === 'selector' && g.default && !g.members.includes(g.default)) g.default = '';
 
-    return h('div', { class: 'card' + (isMain ? ' ismain' : '') + (sub ? ' issub' : '') },
-      h('div', { class: 'row', style: 'margin-bottom:8px;flex-wrap:wrap' },
+    const isFolded = folded.has(g.name);
+    return h('div', { class: 'card' + (isMain ? ' ismain' : '') + (sub ? ' issub' : '') + (isFolded ? ' gfold' : '') },
+      h('div', { class: 'row', style: 'margin-bottom:' + (isFolded ? '0' : '8px') + ';flex-wrap:wrap' },
+        h('button', { class: 'btn sm gtog', type: 'button', 'aria-expanded': String(!isFolded), 'aria-label': isFolded ? 'Развернуть группу' : 'Свернуть группу', title: isFolded ? 'Развернуть группу' : 'Свернуть группу', onclick: () => setFold(g.name, !isFolded) }, isFolded ? '▸' : '▾'),
         sub ? badge('подписка', 'ok') : null,
         h('div', { style: 'flex:1;min-width:150px' }, nameIn), h('div', { style: 'flex:1;min-width:170px' }, typeSel),
         isMain ? badge('основная', 'acc') : h('button', { class: 'btn sm', onclick: () => { s.final = g.name; st.touch(); draw(); toast('Через «' + g.name + '» теперь идёт весь трафик без правил', 'ok'); } }, 'Сделать основной'),
@@ -149,7 +163,9 @@ export default async function (root) {
           if (!(await confirmBox(sub ? 'Удалить группу подписки «' + g.name + '»? Сама подписка и её узлы останутся, группу можно создать снова на странице «Узлы».' : 'Удалить группу «' + g.name + '»?'))) return;
           s.groups.splice(i, 1); for (const x of s.groups) x.members = x.members.filter((m) => m !== g.name); st.pruneRefs();
           st.touch(); draw();
-        } }, 'Удалить')),
+        } }, 'Удалить'),
+        isFolded ? h('span', { class: 'small mute', style: 'flex-basis:100%;padding-left:36px' }, g.members.length + ' участн.') : null),
+      isFolded ? null : h('div', { class: 'gbody' },
       h('p', { class: 'small mute', style: 'margin:0 0 8px' }, (MODES[g.type] || {}).hint || ''),
       sub ? h('p', { class: 'small mute', style: 'margin:0 0 8px;overflow-wrap:anywhere' }, 'Источник: ', h('span', { class: 'mono' }, subHost(sub)), '. Чтобы убрать узел из подписки, отключите его на странице «Узлы» или настройте «Фильтр…» подписки.') : null,
       automatic ? testRow(g) : null,
@@ -177,7 +193,7 @@ export default async function (root) {
           field('Интервал проверки', dur(g, 'interval', [['сек', 1], ['мин', 60], ['ч', 3600]], { min: 10 }), byPanel(g.type) ? 'Как часто проверять текущий узел. Переключение происходит после двух неудачных проверок подряд.' : 'Как часто проверять узлы. При обрыве реального соединения ядро переключается сразу, не дожидаясь проверки.'),
           field('Таймаут проверки', dur(g, 'timeout', [['сек', 1000]], { min: 1000, max: 30000 }), 'Сколько ждать ответа при проверке задержки кнопкой «Проверить задержку» на обзоре. 0 — 10 с, максимум 30 с (больше ядро не принимает). Это настройка панели: фоновая проверка ядра (интервал выше) ждёт 15 с, и поменять это в ядре нельзя.'),
           byPanel(g.type) ? null : field('Пауза проверок без трафика', dur(g, 'idle_timeout', [['мин', 60], ['ч', 3600], ['дн', 86400]], { min: 60, max: 604800 }), 'Когда группу не используют дольше этого времени, ядро приостанавливает периодические проверки и возобновляет их при следующей активности.'),
-          g.type === 'urltest' || g.type === 'urltest_stable' || g.type === 'loadbalance' ? field('Допуск', dur(g, 'tolerance', [['мс', 1], ['сек', 1000]], { min: 0, max: 65535 }), 'Не переключаться на более быстрый узел, если выигрыш меньше этого значения. Помогает удерживать соединения на стабильном выходе.') : null)) : null);
+          g.type === 'urltest' || g.type === 'urltest_stable' || g.type === 'loadbalance' ? field('Допуск', dur(g, 'tolerance', [['мс', 1], ['сек', 1000]], { min: 0, max: 65535 }), 'Не переключаться на более быстрый узел, если выигрыш меньше этого значения. Помогает удерживать соединения на стабильном выходе.') : null)) : null));
   }
 
   apd(root, pageHead('Группы', 'Группа выбирает, через какой из узлов пойдёт трафик. Обычно хватает одной.'),
