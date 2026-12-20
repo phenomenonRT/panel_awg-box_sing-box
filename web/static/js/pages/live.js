@@ -30,6 +30,7 @@ function group(conns, keyOf, labelOf) {
 
 export default async function (root) {
   let conns = [], totals = { up: 0, down: 0 }, coreOn = true, live = true, alive = true, timer = 0;
+  let sort = { k: 'down', d: -1 };
   const f = { q: '', out: '', net: '', rule: '', host: '', client: '' };
   const ctl = new AbortController();
   const stats = h('div', { class: 'lv-stats' });
@@ -96,17 +97,20 @@ export default async function (root) {
     const total = conns.length;
     const head = h('div', { class: 'lv-ch' }, h('b', title), h('span', { class: 'small mute' }, String(list.length)));
     if (!list.length) return h('section', { class: 'card lv-card' }, head, h('div', { class: 'lv-empty' }, 'Нет данных'));
-    const parts = topParts(list, 5);
+    const parts = topParts(list, 3);
     const tip = (g) => g.label + ': ' + g.n + ' соед. (' + pct(g.n, total) + ') · ↑ ' + fmtBytes(g.up) + ' · ↓ ' + fmtBytes(g.down);
-    const rows = parts.map((p) => h(p.rest ? 'div' : 'button', { class: 'lv-lr' + (!p.rest && f[key] === p.key ? ' on' : ''), type: p.rest ? null : 'button', title: tip(p) + (p.rest ? '' : ' — нажмите, чтобы показать только их'), onclick: p.rest ? null : () => onPick(p.key) },
-      h('i', { style: 'background:' + p.color }), h('span', { class: 'lv-ln' }, p.label),
-      h('span', { class: 'lv-lv mono' }, p.n + ' · ' + pct(p.n, total))));
+    const colorOf = new Map(parts.filter((p) => !p.rest).map((p) => [p.key, p.color]));
+    const legend = parts.map((p) => h('div', { class: 'lv-lr', title: tip(p) }, h('i', { style: 'background:' + p.color }), h('span', { class: 'lv-ln' }, p.label), h('span', { class: 'lv-lv mono' }, pct(p.n, total))));
+    // полный список групп: подпись, трафик и число соединений; нажатие оставляет в таблице только их
+    const buckets = h('div', { class: 'lv-buckets' }, list.slice(0, 60).map((g) => h('button', { type: 'button', class: 'lv-bk' + (f[key] === g.key ? ' on' : ''), title: tip(g) + ' — нажмите, чтобы показать только их', onclick: () => onPick(g.key) },
+      h('i', { style: 'background:' + (colorOf.get(g.key) || 'var(--mute)') }), h('span', { class: 'lv-ln' }, g.label),
+      h('span', { class: 'lv-lt mono' }, '↑' + fmtBytes(g.up) + ' · ↓' + fmtBytes(g.down)), h('b', { class: 'lv-cn mono' }, String(g.n)))));
     if (list.length < 2) {
-      return h('section', { class: 'card lv-card' }, head, h('div', { class: 'lv-legend' }, rows), h('div', { class: 'small mute lv-note' }, 'Всё в одной группе, поэтому диаграмма не нужна.'));
+      return h('section', { class: 'card lv-card' }, head, h('div', { class: 'lv-cb' }, h('div', { class: 'lv-legend' }, legend)), buckets, h('div', { class: 'small mute lv-note' }, 'Всё в одной группе, поэтому диаграмма не нужна.'));
     }
     const chart = ring(parts.map((p) => ({ key: p.key, label: p.label, value: p.n, color: p.color, rest: p.rest, tip: tip(p) })), {
       size: kind === 'donut' ? 104 : 96, pie: kind === 'pie', name: title, center: { main: String(total), sub: 'соед.' }, onPick, active: f[key] || null });
-    return h('section', { class: 'card lv-card' }, head, h('div', { class: 'lv-cb' }, chart, h('div', { class: 'lv-legend' }, rows)));
+    return h('section', { class: 'card lv-card' }, head, h('div', { class: 'lv-cb' }, chart, h('div', { class: 'lv-legend' }, legend)), buckets);
   }
 
   async function close(ids) {
@@ -136,32 +140,34 @@ export default async function (root) {
     if (force === true || !cards.matches(':hover') || !cards.childElementCount) {
       clear(cards).append(
         card('По выходу', group(conns, outOf, outLabel), 'donut', 'out', (k) => { f.out = f.out === k ? '' : k; draw(true); }),
-        card('По хосту', group(conns, hostOf, (k) => k), 'pie', 'host', (k) => { f.host = f.host === k ? '' : k; draw(true); }),
-        card('По клиенту', group(conns, clientOf, (k) => k), 'pie', 'client', (k) => { f.client = f.client === k ? '' : k; draw(true); }));
+        card('По хосту', group(conns, hostOf, (k) => k), 'donut', 'host', (k) => { f.host = f.host === k ? '' : k; draw(true); }),
+        card('По клиенту', group(conns, clientOf, (k) => k), 'donut', 'client', (k) => { f.client = f.client === k ? '' : k; draw(true); }));
     }
     clear(chips).append(f.out ? chip('Выход: ' + outLabel(f.out), 'out') : null, f.host ? chip('Хост: ' + f.host, 'host') : null, f.client ? chip('Клиент: ' + f.client, 'client') : null);
     const reset = () => { f.out = f.net = f.rule = f.host = f.client = f.q = ''; q.value = ''; draw(true); };
     const filtered = shown.length !== conns.length;
-    const rows = shown.slice().sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, SHOWN);
+    const val = { net: netOf, src: (c) => (c.metadata || {}).sourceIP || '', dst: hostOf, out: (c) => outLabel(outOf(c)), rule: ruleOf, up: (c) => c.upload || 0, down: (c) => c.download || 0, age: (c) => -new Date(c.start || 0) }[sort.k];
+    const rows = shown.slice().sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))) * sort.d; }).slice(0, SHOWN);
     clear(tableBox).append(h('div', { class: 'row', style: 'margin:0 0 8px;justify-content:space-between' },
       h('span', { class: 'small mute' }, filtered ? 'Показано ' + shown.length + ' из ' + conns.length : 'Соединений: ' + conns.length, shown.length > SHOWN ? ' (в таблице первые ' + SHOWN + ')' : ''),
       h('span', { class: 'row' },
         filtered ? h('button', { class: 'btn sm', type: 'button', onclick: reset }, 'Сбросить фильтры') : null,
         shown.length ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { if (await confirmBox('Закрыть ' + shown.length + ' соед.? Приложения откроют их заново.', 'Закрыть')) close(shown.map((c) => c.id)); } }, filtered ? 'Закрыть найденные' : 'Закрыть все') : null)),
       rows.length ? h('div', { class: 'tw' }, h('table', { class: 'lvt' },
-        h('thead', h('tr', ['', 'Сеть', 'Источник', 'Назначение', 'Выход', 'Правило', '↑', '↓', 'Время'].map((t) => h('th', t)))),
+        h('thead', h('tr', [['net', 'Сеть'], ['src', 'Источник'], ['dst', 'Назначение'], ['out', 'Выход'], ['rule', 'Правило'], ['up', '↑'], ['down', '↓'], ['age', 'Время']].map(([k, t]) => h('th', { class: 'sortable' + (k === 'up' || k === 'down' ? ' num' : ''), 'aria-sort': sort.k === k ? (sort.d > 0 ? 'ascending' : 'descending') : 'none' },
+          h('button', { type: 'button', class: 'lv-sort', onclick: () => { sort = sort.k === k ? { k, d: -sort.d } : { k, d: k === 'up' || k === 'down' || k === 'age' ? -1 : 1 }; draw(true); } }, t + (sort.k === k ? (sort.d > 0 ? ' ▲' : ' ▼') : '')))), h('th'))),
         h('tbody', rows.map((c) => {
           const m = c.metadata || {};
-          const dstMain = (m.host || m.destinationIP || '—') + (m.destinationPort ? ':' + m.destinationPort : '');
+          const port = (x) => (x ? h('span', { class: 'mute' }, ':' + x) : null);
           return h('tr',
-            h('td', h('button', { class: 'btn sm', type: 'button', title: 'Закрыть соединение', 'aria-label': 'Закрыть соединение', onclick: () => close([c.id]) }, '×')),
-            h('td', badge(netOf(c) || '—', '')),
-            h('td', { class: 'mono', style: 'overflow-wrap:anywhere' }, (m.sourceIP || '—') + (m.sourcePort ? ':' + m.sourcePort : '')),
-            h('td', { style: 'overflow-wrap:anywhere' }, h('div', { class: 'mono' }, dstMain), m.host && m.destinationIP ? h('div', { class: 'small mute mono' }, m.destinationIP) : null),
-            h('td', outOf(c) === 'direct' ? badge('напрямую', '') : badge(outOf(c), 'acc')),
-            h('td', { class: 'small' }, ruleOf(c)),
+            h('td', h('span', { class: 'lv-proto ' + (netOf(c) === 'UDP' ? 'udp' : 'tcp') }, netOf(c) || '—')),
+            h('td', h('div', { class: 'mono' }, m.sourceIP || '—', port(m.sourcePort))),
+            h('td', { style: 'overflow-wrap:anywhere' }, h('div', { class: 'mono' }, m.host || m.destinationIP || '—', port(m.destinationPort)), m.host && m.destinationIP ? h('div', { class: 'small mute mono' }, m.destinationIP) : null),
+            h('td', { title: outLabel(outOf(c)) }, outOf(c) === 'direct' ? badge('напрямую', 'warn') : badge(outOf(c), 'acc')),
+            h('td', { class: 'small', title: ruleOf(c) }, h('span', { class: 'badge' + (/^final/.test(ruleOf(c)) ? '' : ' acc') }, ruleOf(c))),
             h('td', { class: 'num mono nowrap' }, fmtBytes(c.upload)), h('td', { class: 'num mono nowrap' }, fmtBytes(c.download)),
-            h('td', { class: 'nowrap small' }, c.start ? fmtDur((Date.now() - new Date(c.start)) / 1000) : '—'));
+            h('td', { class: 'nowrap small mono' }, c.start ? fmtDur((Date.now() - new Date(c.start)) / 1000) : '—'),
+            h('td', h('button', { class: 'btn sm', type: 'button', title: 'Закрыть соединение', 'aria-label': 'Закрыть соединение', onclick: () => close([c.id]) }, '×')));
         })))) : h('div', { class: 'empty' }, conns.length ? 'Ничего не найдено. Измените запрос или сбросьте фильтры.' : 'Активных соединений нет.'));
   }
 
@@ -185,7 +191,7 @@ export default async function (root) {
   }
 
   clear(filterBox).append(h('div', { class: 'cq-wrap', style: 'max-width:none;margin-bottom:10px' }, q),
-    h('div', { class: 'cols' }, field('Выход', selOut), field('Сеть', selNet), field('Правило', selRule)), chips);
+    h('div', { class: 'lv-fcols' }, field('Выход', selOut), field('Сеть', selNet), field('Правило', selRule)), chips);
   apd(root, pageHead('Все соединения', 'Что сейчас открыто через ядро: куда, откуда, каким выходом и сколько передано.'),
     why('Как это работает и зачем нужно',
       h('p', null, 'Список обновляется каждые 2 секунды из ядра (тот же источник, что и «Подключения» на обзоре, но с разбивкой и фильтрами). Карточки сверху показывают сводку; три кольцевые и круговые диаграммы — какой выход, хост и клиент занимают больше всего соединений. Наведите курсор на сегмент, чтобы увидеть точные числа; нажатие на сегмент или строку легенды оставляет в таблице только эти соединения, повторное нажатие снимает фильтр.'),
