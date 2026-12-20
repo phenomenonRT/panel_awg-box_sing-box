@@ -78,6 +78,9 @@ export default async function (root) {
 
   // Проверка задержки узлов группы: по одному запросу к ядру на узел, шесть одновременно.
   const delays = {}, running = {};
+  // Узел из подписки: имя узла -> подписка, из которой он пришёл.
+  const subOfNode = (name) => ((s.subscriptions || []).find((x) => (x.nodes || []).some((r) => r.node_name === name))) || null;
+  const subLabel = (x) => '«' + (x.title || subHost(x)) + '»';
   const subHost = (x) => { try { return new URL(x.url).hostname; } catch { return 'подписка'; } };
   const delayBadge = (m) => (delays[m] === undefined ? null : h('span', { class: 'chip ' + delayClass(delays[m]), style: 'margin-left:6px;cursor:default' }, h('small', delays[m] > 0 ? delays[m] + ' мс' : 'сбой')));
   async function testGroup(g) {
@@ -113,6 +116,39 @@ export default async function (root) {
 
   // длинный список узлов подписки сворачивается
   const wrapList = (fold, n, list) => (fold ? h('details', { class: 'gset' }, h('summary', 'Узлы подписки (' + n + ')'), list) : list);
+
+  // Подряд идущие узлы одной подписки (4 и больше) сворачиваются в одну строку «серверы подписки».
+  function membersView(members, rowOf) {
+    const out = [];
+    for (let k = 0; k < members.length;) {
+      const sb = s.nodes.some((n) => n.name === members[k]) ? subOfNode(members[k]) : null;
+      let e = k;
+      while (sb && e < members.length && subOfNode(members[e]) === sb && s.nodes.some((n) => n.name === members[e])) e++;
+      if (sb && e - k >= 4) {
+        const rows = [];
+        for (let j = k; j < e; j++) rows.push(rowOf(members[j], j));
+        out.push(h('li', { class: 'subfold' }, h('details', { class: 'gset' },
+          h('summary', 'Серверы подписки ' + subLabel(sb) + ' (' + (e - k) + ')'), h('ol', { class: 'members', start: String(k + 1) }, rows))));
+        k = e;
+      } else { out.push(rowOf(members[k], k)); k++; }
+    }
+    return out;
+  }
+
+  // «Добавить»: свои узлы и группы сразу, узлы каждой подписки — под спойлером с названием подписки.
+  function addRow(rest, add, kind) {
+    const chip = (m) => h('button', { class: 'chip', type: 'button', onclick: () => add(m) }, '+ ' + m, ' ', h('small', kind(m)));
+    const bySub = new Map(), own = [];
+    for (const m of rest) {
+      const sb = s.nodes.some((n) => n.name === m) ? subOfNode(m) : null;
+      if (sb) { if (!bySub.has(sb)) bySub.set(sb, []); bySub.get(sb).push(m); } else own.push(m);
+    }
+    return h('div', { class: 'addrow', style: 'display:block' },
+      own.length ? h('div', { class: 'addrow', style: 'margin:0' }, h('span', { class: 'small mute' }, 'Добавить:'), own.map(chip)) : h('div', { class: 'small mute' }, 'Добавить:'),
+      [...bySub].map(([sb, list]) => h('details', { class: 'gset' },
+        h('summary', 'Серверы подписки ' + subLabel(sb) + ' (' + list.length + ')'),
+        h('div', { class: 'addrow', style: 'margin-top:6px' }, list.map(chip)))));
+  }
 
   function card(g, i) {
     // кандидаты в участники: узлы, другие группы (кроме тех, что уже содержат эту), direct
@@ -150,6 +186,15 @@ export default async function (root) {
     const automatic = g.type !== 'selector';
     if (g.type === 'selector' && g.default && !g.members.includes(g.default)) g.default = '';
 
+    const memberRow = (m, k) => h('li',
+        h('span', { class: 'mono small mute', style: 'min-width:20px' }, String(k + 1)),
+        h('span', { class: 'grow' }, m, ' ', h('span', { class: 'small mute' }, kind(m)),
+          off(m) ? badge('выключен', 'warn') : null, delayBadge(m),
+          ordered && k === 0 ? badge('основной', 'ok') : null, ordered && k > 0 ? h('span', { class: 'small mute' }, ' запасной') : null),
+        sub && s.nodes.some((n) => n.name === m) ? null : [
+        h('button', { class: 'btn sm', 'aria-label': 'Выше', disabled: k === 0, onclick: () => move(k, -1) }, '↑'),
+        h('button', { class: 'btn sm', 'aria-label': 'Ниже', disabled: k === g.members.length - 1, onclick: () => move(k, 1) }, '↓'),
+        h('button', { class: 'btn sm', 'aria-label': 'Убрать из группы', onclick: () => drop(m) }, '✕')]);
     const isFolded = folded.has(g.name);
     return h('div', { class: 'card' + (isMain ? ' ismain' : '') + (sub ? ' issub' : '') + (isFolded ? ' gfold' : '') },
       h('div', { class: 'row', style: 'margin-bottom:' + (isFolded ? '0' : '8px') + ';flex-wrap:wrap' },
@@ -169,19 +214,10 @@ export default async function (root) {
       h('p', { class: 'small mute', style: 'margin:0 0 8px' }, (MODES[g.type] || {}).hint || ''),
       sub ? h('p', { class: 'small mute', style: 'margin:0 0 8px;overflow-wrap:anywhere' }, 'Источник: ', h('span', { class: 'mono' }, subHost(sub)), '. Чтобы убрать узел из подписки, отключите его на странице «Узлы» или настройте «Фильтр…» подписки.') : null,
       automatic ? testRow(g) : null,
-      g.members.length ? wrapList(sub && g.members.length > 8, g.members.length, h('ol', { class: 'members' }, g.members.map((m, k) => h('li',
-        h('span', { class: 'mono small mute', style: 'min-width:20px' }, String(k + 1)),
-        h('span', { class: 'grow' }, m, ' ', h('span', { class: 'small mute' }, kind(m)),
-          off(m) ? badge('выключен', 'warn') : null, delayBadge(m),
-          ordered && k === 0 ? badge('основной', 'ok') : null, ordered && k > 0 ? h('span', { class: 'small mute' }, ' запасной') : null),
-        sub && s.nodes.some((n) => n.name === m) ? null : [
-        h('button', { class: 'btn sm', 'aria-label': 'Выше', disabled: k === 0, onclick: () => move(k, -1) }, '↑'),
-        h('button', { class: 'btn sm', 'aria-label': 'Ниже', disabled: k === g.members.length - 1, onclick: () => move(k, 1) }, '↓'),
-        h('button', { class: 'btn sm', 'aria-label': 'Убрать из группы', onclick: () => drop(m) }, '✕')]))))
+      g.members.length ? wrapList(sub && g.members.length > 8, g.members.length, h('ol', { class: 'members' }, membersView(g.members, memberRow)))
         : h('p', { class: 'small', style: 'color:var(--err)' }, 'Группа пуста — добавьте узлы ниже.'),
       unknown.length ? note('err', 'Нет такого узла или группы: ' + unknown.join(', ')) : null,
-      rest.length && !sub ? h('div', { class: 'addrow' }, h('span', { class: 'small mute' }, 'Добавить:'),
-        rest.map((m) => h('button', { class: 'chip', type: 'button', onclick: () => add(m) }, '+ ' + m, ' ', h('small', kind(m))))) : null,
+      rest.length && !sub ? addRow(rest, add, kind) : null,
       g.type === 'selector' ? fgrid(
         field('Узел по умолчанию', sel(g, 'default', [['', g.members.length ? 'Первый участник: ' + g.members[0] : 'Добавьте участника'], ...g.members.map((m) => [m, m + ' (' + kind(m) + ')'])], { onchange: () => { st.touch(); draw(); } }),
           'Этот выход будет выбран после запуска ядра. Во время работы можно переключать узел на странице «Обзор».')) : null,
