@@ -377,3 +377,72 @@ func TestPruneAfterRefreshKeepsConfigValid(t *testing.T) {
 		}
 	}
 }
+
+func autoManager(t *testing.T, ff *fakeFetch, write bool) (*Manager, *store.Store, *[]string, *int) {
+	t.Helper()
+	m, st, logs, changed := newManager(t, ff)
+	s := newSettings(nil)
+	s.Subscriptions[0].RAM = false
+	s.Update.SubsAutoHours = 6
+	s.Update.SubsAutoWrite = write
+	if err := st.Set(s); err != nil {
+		t.Fatal(err)
+	}
+	return m, st, logs, changed
+}
+
+func TestAutoUpdateOffByDefault(t *testing.T) {
+	ff := &fakeFetch{nodes: []model.Node{node("NL", "vless", "nl.example", 443)}}
+	m, st, _, _ := autoManager(t, ff, true)
+	s := st.Get()
+	s.Update.SubsAutoHours = 0
+	_ = st.Set(s)
+	if next := m.autoStep(context.Background()); !next.IsZero() || ff.calls != 0 {
+		t.Fatalf("при 0 подписки не проверяются: next=%v calls=%d", next, ff.calls)
+	}
+}
+
+func TestAutoUpdateOverwritesWhenChanged(t *testing.T) {
+	ff := &fakeFetch{nodes: []model.Node{node("NL", "vless", "nl.example", 443), node("DE", "vless", "de.example", 443)}}
+	m, st, logs, changed := autoManager(t, ff, true)
+	now := time.Now()
+	m.Now = func() time.Time { return now }
+	if next := m.autoStep(context.Background()); ff.calls != 0 || next.IsZero() {
+		t.Fatalf("первая проверка — не сразу: calls=%d", ff.calls)
+	}
+	now = now.Add(6 * time.Minute)
+	m.autoStep(context.Background())
+	if ff.calls != 1 || len(st.Get().Nodes) != 2 || *changed != 1 {
+		t.Fatalf("первое скачивание записывает узлы: calls=%d nodes=%d changed=%d logs=%v", ff.calls, len(st.Get().Nodes), *changed, *logs)
+	}
+	// ничего не изменилось — тишина
+	now = now.Add(7 * time.Hour)
+	m.autoStep(context.Background())
+	if ff.calls != 2 || *changed != 1 || len(*logs) != 1 {
+		t.Fatalf("без изменений ничего не пишем: calls=%d changed=%d logs=%v", ff.calls, *changed, *logs)
+	}
+	// изменился один ключ
+	ff.nodes[1] = node("DE", "vless", "de2.example", 443)
+	now = now.Add(7 * time.Hour)
+	m.autoStep(context.Background())
+	got := st.Get()
+	if *changed != 2 || got.Nodes[1].Server != "de2.example" {
+		t.Fatalf("изменение одного ключа перезаписывается: changed=%d %+v", *changed, got.Nodes)
+	}
+}
+
+func TestAutoUpdateOnlyReportsWithoutWriteFlag(t *testing.T) {
+	ff := &fakeFetch{nodes: []model.Node{node("NL", "vless", "nl.example", 443)}}
+	m, st, logs, changed := autoManager(t, ff, false)
+	now := time.Now()
+	m.Now = func() time.Time { return now }
+	m.autoStep(context.Background())
+	now = now.Add(6 * time.Minute)
+	m.autoStep(context.Background())
+	if len(st.Get().Nodes) != 0 || *changed != 0 {
+		t.Fatalf("без галочки настройки не меняются: %+v changed=%d", st.Get().Nodes, *changed)
+	}
+	if len(*logs) != 1 || !strings.Contains((*logs)[0], "не перезаписаны") {
+		t.Fatalf("об изменении пишется в журнал: %v", *logs)
+	}
+}

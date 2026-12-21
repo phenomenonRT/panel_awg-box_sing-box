@@ -136,6 +136,23 @@ func (st *Store) Set(s *model.Settings) error {
 	s = clone(s)
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	return st.saveLocked(s)
+}
+
+// Change меняет настройки и сохраняет их на диск, если fn вернула nil (так панель сама перезаписывает узлы обычных
+// подписок). Правка делается над текущей копией под замком, поэтому не затирает то, что страница сохранила тем временем.
+// Ошибка fn отменяет изменение.
+func (st *Store) Change(fn func(*model.Settings) error) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	c := clone(st.set)
+	if err := fn(c); err != nil {
+		return err
+	}
+	return st.saveLocked(c)
+}
+
+func (st *Store) saveLocked(s *model.Settings) error {
 	s.ReplaceRAMNodes(st.set)
 	b, err := json.MarshalIndent(s.Persistable(), "", "  ")
 	if err != nil {
