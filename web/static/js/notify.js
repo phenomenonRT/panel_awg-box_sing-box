@@ -1,4 +1,5 @@
 // Колокольчик в шапке: последние ошибки панели и ядра.
+import { coreText } from './coretext.js';
 import { h, clear, toast, toastErr } from './ui.js';
 import { get, post } from './api.js';
 
@@ -37,7 +38,7 @@ export function bell() {
       ...(items.length ? items.map((a) => h('div', { class: 'notif-item' },
         h('div', { class: 'small mute' }, new Date(a.time).toLocaleString(), ' · ', a.source === 'core' ? 'ядро' : 'панель',
           a.count > 1 ? h('span', { class: 'badge err' }, '×' + a.count) : null),
-        h('div', { class: 'notif-text' }, a.text))) : [h('p', { class: 'small mute' }, 'Ошибок нет.')]),
+        h('div', { class: 'notif-text' }, coreText(a.text)))) : [h('p', { class: 'small mute' }, 'Ошибок нет.')]),
       h('a', { class: 'small', href: '#/logs', onclick: () => open(false) }, 'Открыть весь журнал'));
   };
   const open = (v) => {
