@@ -2164,13 +2164,13 @@
 "участн.": "members",
 "Серверы подписки": "Subscription servers",
 "не отвечают:": "not responding:",
-"Проверять все узлы по расписанию": "Check all nodes on a schedule",
-"Панель сама обходит узлы групп и проверяет, отвечают ли они. Не ответившие считаются «мёртвыми»: в группах «быстрый до сбоя» они выбираются в последнюю очередь, а на странице «Группы» показываются в конце списка. Порядок в настройках не меняется, на флеш-память ничего не пишется. Узел, который снова отвечает, возвращается сам.": "The panel periodically checks every node of your groups. Nodes that do not answer are treated as \"dead\": in \"fastest until failure\" groups they are picked last, and on the Groups page they are shown at the end of the list. The order in settings is not changed and nothing is written to flash memory. A node that answers again comes back by itself.",
 "Как часто обходить узлы, мин": "How often to check nodes, min",
 "Проверяется только задержка (небольшой запрос), не загрузка файла. Первый обход — через полторы минуты после запуска ядра. Если не отвечает ни один узел, отметки не ставятся: вероятнее всего, нет связи у самого роутера.": "Only latency is checked (a small request), not a file download. The first check runs a minute and a half after the core starts. If no node answers, no marks are set: most likely the router itself has no connectivity.",
 "[panel] обход узлов: не ответил ни один — похоже, нет связи у самого роутера; отметки не ставлю": "[panel] node check: no node answered — the router itself probably has no connectivity; not marking anything",
 "и ещё": "and",
 "[panel] обход узлов: не отвечают": "[panel] node check: not responding",
 ") — в группах они в последнюю очередь": ") — groups will pick them last",
-"наблюдение: период обхода узлов должен быть от": "monitoring: the node check period must be from"
+"наблюдение: период обхода узлов должен быть от": "monitoring: the node check period must be from",
+"Не проверять все узлы по расписанию": "Don't check all nodes on a schedule",
+"По умолчанию панель сама раз в заданное время проверяет все узлы групп. Не ответившие считаются «мёртвыми»: в группах «быстрый до сбоя» они выбираются в последнюю очередь, а на странице «Группы» показываются в конце списка. Порядок в настройках не меняется, на флеш-память ничего не пишется. Узел, который снова отвечает, возвращается сам. Отметьте, чтобы выключить обход.": "By default the panel periodically checks every node of your groups. Nodes that do not answer are treated as \"dead\": in \"fastest until failure\" groups they are picked last, and on the Groups page they are shown at the end of the list. The order in settings is not changed and nothing is written to flash memory. A node that answers again comes back by itself. Tick to turn the check off."
 }

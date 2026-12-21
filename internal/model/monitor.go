@@ -27,9 +27,10 @@ type Monitor struct {
 	ProbePort int `json:"probe_port,omitempty"`
 	// SuspectMinutes — сколько группа не возвращается на узел, пойманный на «пинг есть, данных нет» (0 = 30).
 	SuspectMinutes int `json:"suspect_minutes,omitempty"`
-	// Sweep — по расписанию проверять задержку всех узлов групп: не отвечающие получают отметку и
-	// в группах «быстрый до сбоя» выбираются в последнюю очередь, в интерфейсе показываются в конце списка.
-	Sweep bool `json:"sweep,omitempty"`
+	// SweepOff выключает обход узлов по расписанию (по умолчанию он включён): раз в SweepMinutes проверяется
+	// задержка всех узлов групп; не отвечающие получают отметку, в группах «быстрый до сбоя» выбираются в
+	// последнюю очередь, в интерфейсе показываются в конце списка.
+	SweepOff bool `json:"sweep_off,omitempty"`
 	// SweepMinutes — как часто обходить узлы (0 = 30).
 	SweepMinutes int `json:"sweep_minutes,omitempty"`
 }
