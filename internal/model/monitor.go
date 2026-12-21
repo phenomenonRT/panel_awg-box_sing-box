@@ -27,6 +27,12 @@ type Monitor struct {
 	ProbePort int `json:"probe_port,omitempty"`
 	// SuspectMinutes — сколько группа не возвращается на узел, пойманный на «пинг есть, данных нет» (0 = 30).
 	SuspectMinutes int `json:"suspect_minutes,omitempty"`
+	// SweepOff выключает обход узлов по расписанию (по умолчанию он включён): раз в SweepMinutes проверяется
+	// задержка всех узлов групп; не отвечающие получают отметку, в группах «быстрый до сбоя» выбираются в
+	// последнюю очередь, в интерфейсе показываются в конце списка.
+	SweepOff bool `json:"sweep_off,omitempty"`
+	// SweepMinutes — как часто обходить узлы (0 = 30).
+	SweepMinutes int `json:"sweep_minutes,omitempty"`
 }
 
 const (
@@ -39,6 +45,9 @@ const (
 	MaxProbeMinutes       = 1440
 	DefaultProbePort      = 19100
 	DefaultSuspectMinutes = 30
+	DefaultSweepMinutes   = 30
+	MinSweepMinutes       = 5
+	MaxSweepMinutes       = 1440
 	MinSuspectMinutes     = 5
 	MaxSuspectMinutes     = 1440
 	// MaxProbeTargets — сколько узлов можно проверять передачей данных: на каждый открывается свой локальный порт.
@@ -69,6 +78,36 @@ func (m Monitor) SuspectTTL() time.Duration {
 		v = DefaultSuspectMinutes
 	}
 	return time.Duration(min(max(v, MinSuspectMinutes), MaxSuspectMinutes)) * time.Minute
+}
+
+// SweepEvery — как часто обходить все узлы групп.
+func (m Monitor) SweepEvery() time.Duration {
+	v := m.SweepMinutes
+	if v <= 0 {
+		v = DefaultSweepMinutes
+	}
+	return time.Duration(min(max(v, MinSweepMinutes), MaxSweepMinutes)) * time.Minute
+}
+
+// SweepTargets — включённые узлы, которые состоят хотя бы в одной группе, без повторов.
+func (s *Settings) SweepTargets() []string {
+	active := map[string]bool{}
+	for _, n := range s.Nodes {
+		if !n.Disabled && !n.Offline {
+			active[n.Name] = true
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, g := range s.Groups {
+		for _, m := range g.Members {
+			if active[m] && !seen[m] {
+				seen[m] = true
+				out = append(out, m)
+			}
+		}
+	}
+	return out
 }
 
 // PortBase — первый порт проверки.
@@ -149,6 +188,9 @@ func (s *Settings) validateMonitor(add func(level, f string, a ...any)) {
 	}
 	if m.SuspectMinutes != 0 && (m.SuspectMinutes < MinSuspectMinutes || m.SuspectMinutes > MaxSuspectMinutes) {
 		add("error", "наблюдение: срок отметки узла должен быть от %d до %d минут", MinSuspectMinutes, MaxSuspectMinutes)
+	}
+	if m.SweepMinutes != 0 && (m.SweepMinutes < MinSweepMinutes || m.SweepMinutes > MaxSweepMinutes) {
+		add("error", "наблюдение: период обхода узлов должен быть от %d до %d минут", MinSweepMinutes, MaxSweepMinutes)
 	}
 	if u := strings.TrimSpace(m.ProbeURL); u != "" {
 		pu, err := url.Parse(strings.ReplaceAll(u, "{bytes}", "1"))
