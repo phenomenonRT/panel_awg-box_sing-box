@@ -1,4 +1,4 @@
-import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, pw, lines, csv, sel, chk, area, modal, confirmBox, toast, toastErr, help, dur, fmtBytes } from '../ui.js';
+import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, pw, lines, csv, sel, chk, why, area, modal, confirmBox, toast, toastErr, help, dur, fmtBytes } from '../ui.js';
 import { get, post } from '../api.js';
 import * as st from '../state.js';
 import { loadAwgStates, awgBadge, delayClass } from '../awgstatus.js';
@@ -876,7 +876,12 @@ export default async function (root) {
       impRes),
     h('div', { class: 'card', style: 'margin-top:14px' },
       h('div', { class: 'row', style: 'margin-bottom:10px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Подписки'), bInfoAll, ' ', bRefreshSubscriptions),
-      subscriptionsBox, subscriptionsResult),
+      subscriptionsBox, subscriptionsResult,
+      why('Как обновляются подписки',
+        h('p', null, 'Вручную: кнопка «Обновить подписки» скачивает все подписки заново. У обычных подписок узлы заменяются в настройках, их нужно сохранить; подписки «Только в ОЗУ» подставляются сразу и на диск не пишутся.'),
+        h('p', null, 'По расписанию — два отдельных переключателя. «Подписки в ОЗУ обновлять» работает для подписок с галочкой «Только в ОЗУ»: 0 («только при запуске») — скачать при запуске панели и больше не обновлять. «Обычные подписки проверять сами» работает для остальных: 0 ч — не обновлять (так по умолчанию).'),
+        h('p', null, 'Если у обычной подписки включена проверка, панель раз в выбранное время скачивает её и сравнивает с сохранёнными узлами. Если ничего не изменилось, ничего не происходит. Если изменился хотя бы один ключ: с галочкой «Перезаписывать узлы, если подписка изменилась» панель сама заменяет узлы в настройках, сохраняет их и перезапускает ядро; без галочки только пишет в журнал, что подписка изменилась.'),
+        h('p', null, 'Ваши отметки у узлов (выключен, цепочка, интерфейс) при обновлении сохраняются. Узел, которого больше нет в подписке, убирается из настроек и из групп. Строка «Обновлять советуют» — подсказка провайдера, панель по ней сама ничего не делает.'))),
     h('div', { class: 'row', style: 'margin:18px 0 8px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Узлы'), count, sortBtn),
     searchBox,
     tableBox);
