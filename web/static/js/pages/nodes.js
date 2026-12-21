@@ -631,7 +631,7 @@ export default async function (root) {
       h('select', { 'aria-label': 'Как часто обновлять подписки в ОЗУ', onchange: (e) => { s.update.subs_hours = Number(e.target.value) || undefined; st.touch(); } },
         HOURS.map(([v, t]) => h('option', { value: String(v), selected: v === cur }, t))));
   }
-  const AUTO_HOURS = [[0, 'выключено'], [1, 'каждый час'], [6, 'каждые 6 ч'], [12, 'каждые 12 ч'], [24, 'раз в сутки'], [72, 'раз в 3 суток'], [168, 'раз в неделю']];
+  const AUTO_HOURS = [[0, '0 ч — не обновлять'], [1, 'каждый час'], [6, 'каждые 6 ч'], [12, 'каждые 12 ч'], [24, 'раз в сутки'], [72, 'раз в 3 суток'], [168, 'раз в неделю']];
   // Автообновление обычных подписок (узлы которых лежат в настройках). По умолчанию выключено.
   function autoSchedule() {
     if (!(s.subscriptions || []).some((x) => !x.ram)) return null;

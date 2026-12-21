@@ -2163,7 +2163,6 @@
 "Свернуть все": "Collapse all",
 "участн.": "members",
 "Серверы подписки": "Subscription servers",
-"выключено": "off",
 "каждый час": "every hour",
 "Обычные подписки проверять сами:": "Check regular subscriptions automatically:",
 "Как часто проверять обычные подписки": "How often to check regular subscriptions",
@@ -2176,5 +2175,6 @@
 ", стало": ", now",
 "), настройки не перезаписаны: включите «Перезаписывать» или нажмите «Обновить подписки»": "), settings not overwritten: tick \"Overwrite\" or press \"Update subscriptions\"",
 "» изменилась и перезаписана в настройках (узлов было": "\" changed and was overwritten in settings (nodes were",
-"только сообщить": "report only"
+"только сообщить": "report only",
+"0 ч — не обновлять": "0 h — do not update"
 }
