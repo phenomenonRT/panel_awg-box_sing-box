@@ -2162,5 +2162,19 @@
 "Развернуть все": "Expand all",
 "Свернуть все": "Collapse all",
 "участн.": "members",
-"Серверы подписки": "Subscription servers"
+"Серверы подписки": "Subscription servers",
+"выключено": "off",
+"каждый час": "every hour",
+"Обычные подписки проверять сами:": "Check regular subscriptions automatically:",
+"Как часто проверять обычные подписки": "How often to check regular subscriptions",
+"Перезаписывать узлы, если подписка изменилась": "Overwrite nodes when the subscription changed",
+"Если у провайдера изменился хотя бы один ключ, панель сама подставит новые узлы в сохранённые настройки и перезапустит ядро. Ваши отметки (выключен, цепочка) у узлов сохраняются. Если галочки нет, панель только напишет в журнал, что подписка изменилась.": "If at least one key changed at the provider, the panel will put the new nodes into the saved settings by itself and restart the core. Your marks on nodes (disabled, chain) are kept. Without the checkbox the panel only writes to the log that the subscription changed.",
+"Первая проверка — через 5 минут после запуска панели. Если ничего не изменилось, ничего не пишется.": "The first check runs 5 minutes after the panel starts. If nothing changed, nothing is written.",
+"»: автообновление не удалось (": "\": auto-update failed (",
+"подписка исчезла или переведена в ОЗУ": "the subscription is gone or was moved to RAM",
+"» изменилась (узлов было": "\" changed (nodes were",
+", стало": ", now",
+"), настройки не перезаписаны: включите «Перезаписывать» или нажмите «Обновить подписки»": "), settings not overwritten: tick \"Overwrite\" or press \"Update subscriptions\"",
+"» изменилась и перезаписана в настройках (узлов было": "\" changed and was overwritten in settings (nodes were",
+"только сообщить": "report only"
 }

@@ -44,7 +44,8 @@ type Manager struct {
 	mu      sync.Mutex
 	state   map[string]*entry
 	kick    chan struct{}
-	refresh sync.Mutex // одна загрузка за раз
+	refresh sync.Mutex           // одна загрузка за раз
+	auto    map[string]time.Time // обычные подписки: когда проверены в последний раз
 }
 
 type entry struct {
@@ -75,7 +76,7 @@ func New(st *store.Store, dir string) *Manager {
 	m := &Manager{St: st, Dir: dir, Now: time.Now, StaleAfter: 10 * time.Minute,
 		PrimeEvery: 5 * time.Second,
 		Backoff:    []time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute},
-		state:      map[string]*entry{}, kick: make(chan struct{}, 1)}
+		state:      map[string]*entry{}, auto: map[string]time.Time{}, kick: make(chan struct{}, 1)}
 	m.Fetch = func(ctx context.Context, address string, agents []string) (Fetched, error) {
 		tr, err := dlnet.Transport(st.Get().Download)
 		if err != nil {
@@ -391,6 +392,9 @@ func (m *Manager) Run(ctx context.Context) {
 				next = d
 			}
 		}
+		if d := m.autoStep(ctx); !d.IsZero() && (next.IsZero() || d.Before(next)) {
+			next = d
+		}
 		wait := time.Hour
 		if !next.IsZero() {
 			wait = next.Sub(m.now())
@@ -462,9 +466,8 @@ func (m *Manager) Sync() {
 			}
 		}
 	}
-	if need {
-		m.wake()
-	}
+	_ = need
+	m.wake() // и расписание автообновления обычных подписок могло измениться
 }
 
 // States возвращает состояние подписок в ОЗУ в порядке настроек.
