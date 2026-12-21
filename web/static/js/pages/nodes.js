@@ -1,4 +1,4 @@
-import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, pw, lines, csv, sel, chk, area, modal, confirmBox, toast, toastErr, help, dur, fmtBytes } from '../ui.js';
+import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, pw, lines, csv, sel, chk, why, area, modal, confirmBox, toast, toastErr, help, dur, fmtBytes } from '../ui.js';
 import { get, post } from '../api.js';
 import * as st from '../state.js';
 import { loadAwgStates, awgBadge, delayClass } from '../awgstatus.js';
@@ -631,6 +631,20 @@ export default async function (root) {
       h('select', { 'aria-label': 'Как часто обновлять подписки в ОЗУ', onchange: (e) => { s.update.subs_hours = Number(e.target.value) || undefined; st.touch(); } },
         HOURS.map(([v, t]) => h('option', { value: String(v), selected: v === cur }, t))));
   }
+  const AUTO_HOURS = [[0, '0 ч — не обновлять'], [1, 'каждый час'], [6, 'каждые 6 ч'], [12, 'каждые 12 ч'], [24, 'раз в сутки'], [72, 'раз в 3 суток'], [168, 'раз в неделю']];
+  // Автообновление обычных подписок (узлы которых лежат в настройках). По умолчанию выключено.
+  function autoSchedule() {
+    if (!(s.subscriptions || []).some((x) => !x.ram)) return null;
+    s.update = s.update || {};
+    const cur = Number(s.update.subs_auto_hours || 0);
+    return h('div', { class: 'subauto' },
+      h('div', { class: 'row small', style: 'margin-top:12px;gap:8px;align-items:center;flex-wrap:wrap' },
+        h('span', { class: 'mute' }, 'Обычные подписки проверять сами:'),
+        h('select', { 'aria-label': 'Как часто проверять обычные подписки', onchange: (e) => { s.update.subs_auto_hours = Number(e.target.value) || undefined; st.touch(); drawSubscriptions(); } },
+          AUTO_HOURS.map(([v, t]) => h('option', { value: String(v), selected: v === cur }, t)))),
+      cur ? chk(s.update, 'subs_auto_write', 'Перезаписывать узлы, если подписка изменилась', 'Если у провайдера изменился хотя бы один ключ, панель сама подставит новые узлы в сохранённые настройки и перезапустит ядро. Ваши отметки (выключен, цепочка) у узлов сохраняются. Если галочки нет, панель только напишет в журнал, что подписка изменилась.', { onchange: () => st.touch() }) : null,
+      cur ? h('p', { class: 'small mute', style: 'margin:4px 0 0' }, 'Первая проверка — через 5 минут после запуска панели. Если ничего не изменилось, ничего не пишется.') : null);
+  }
   function drawSubscriptions() {
     clear(subscriptionsBox);
     const list = s.subscriptions || [];
@@ -657,7 +671,7 @@ export default async function (root) {
         subGroup(sub) ? null : h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Собрать все узлы подписки в одну группу', onclick: () => groupDialog(sub) }, 'Сделать группой…'),
         h('button', { class: 'btn sm', disabled: subscriptionsBusy, title: 'Изменить, какие узлы подписки оставлять', onclick: () => editFilter(sub) }, 'Фильтр…'),
         h('button', { class: 'btn sm danger', disabled: subscriptionsBusy, title: 'Удалить подписку вместе с её узлами', onclick: () => removeSubscription(i) }, 'Удалить')))),
-      ramSchedule()));
+      ramSchedule(), autoSchedule()));
   }
   // Удаление подписки: по умолчанию вместе со всеми её узлами; можно оставить узлы обычными.
   function dropGroup(sub) { if (sub.group) s.groups = s.groups.filter((g) => g.name !== sub.group); }
@@ -862,7 +876,12 @@ export default async function (root) {
       impRes),
     h('div', { class: 'card', style: 'margin-top:14px' },
       h('div', { class: 'row', style: 'margin-bottom:10px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Подписки'), bInfoAll, ' ', bRefreshSubscriptions),
-      subscriptionsBox, subscriptionsResult),
+      subscriptionsBox, subscriptionsResult,
+      why('Как обновляются подписки',
+        h('p', null, 'Вручную: кнопка «Обновить подписки» скачивает все подписки заново. У обычных подписок узлы заменяются в настройках, их нужно сохранить; подписки «Только в ОЗУ» подставляются сразу и на диск не пишутся.'),
+        h('p', null, 'По расписанию — два отдельных переключателя. «Подписки в ОЗУ обновлять» работает для подписок с галочкой «Только в ОЗУ»: 0 («только при запуске») — скачать при запуске панели и больше не обновлять. «Обычные подписки проверять сами» работает для остальных: 0 ч — не обновлять (так по умолчанию).'),
+        h('p', null, 'Если у обычной подписки включена проверка, панель раз в выбранное время скачивает её и сравнивает с сохранёнными узлами. Если ничего не изменилось, ничего не происходит. Если изменился хотя бы один ключ: с галочкой «Перезаписывать узлы, если подписка изменилась» панель сама заменяет узлы в настройках, сохраняет их и перезапускает ядро; без галочки только пишет в журнал, что подписка изменилась.'),
+        h('p', null, 'Ваши отметки у узлов (выключен, цепочка, интерфейс) при обновлении сохраняются. Узел, которого больше нет в подписке, убирается из настроек и из групп. Строка «Обновлять советуют» — подсказка провайдера, панель по ней сама ничего не делает.'))),
     h('div', { class: 'row', style: 'margin:18px 0 8px' }, h('h2', { class: 'grow', style: 'margin:0' }, 'Узлы'), count, sortBtn),
     searchBox,
     tableBox);

@@ -372,6 +372,11 @@ type Update struct {
 	Auto bool `json:"auto"` // автоматически ставить новые версии (по умолчанию выключено)
 	// SubsHours — как часто заново скачивать подписки, работающие в ОЗУ, часов. 0 — только при запуске панели.
 	SubsHours int `json:"subs_hours,omitempty"`
+	// SubsAutoHours — как часто сама проверять обычные подписки (не в ОЗУ), часов. 0 — не проверять (по умолчанию).
+	SubsAutoHours int `json:"subs_auto_hours,omitempty"`
+	// SubsAutoWrite — если подписка изменилась (хотя бы один ключ), перезаписать узлы в сохранённых настройках.
+	// Без этого панель только сообщает об изменении в журнале.
+	SubsAutoWrite bool `json:"subs_auto_write,omitempty"`
 }
 
 // Recovery — автовосстановление: перезапуск ядра при сбое рукопожатий AmneziaWG и переподключение
