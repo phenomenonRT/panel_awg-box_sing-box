@@ -78,6 +78,17 @@ export default async function (root) {
 
   // Проверка задержки узлов группы: по одному запросу к ядру на узел, шесть одновременно.
   const delays = {}, running = {};
+  // Узлы, которые не отвечают по данным статистики (в том числе по обходу узлов по расписанию).
+  let dead = new Set();
+  const isDead = (name) => dead.has(name);
+  async function loadDead() {
+    try {
+      const r = await get('api/stats');
+      const nodes = (r && r.report && r.report.nodes) || [];
+      dead = new Set(nodes.filter((n) => n.status === 'down' || (n.suspect && n.suspect_why === 'down')).map((n) => n.name));
+      draw();
+    } catch (e) { /* статистика недоступна — отметок просто не будет */ }
+  }
   // Узел из подписки: имя узла -> подписка, из которой он пришёл.
   const subOfNode = (name) => ((s.subscriptions || []).find((x) => (x.nodes || []).some((r) => r.node_name === name))) || null;
   const subLabel = (x) => '«' + (x.title || subHost(x)) + '»';
@@ -125,10 +136,13 @@ export default async function (root) {
       let e = k;
       while (sb && e < members.length && subOfNode(members[e]) === sb && s.nodes.some((n) => n.name === members[e])) e++;
       if (sb && e - k >= 4) {
-        const rows = [];
-        for (let j = k; j < e; j++) rows.push(rowOf(members[j], j));
+        const idx = [];
+        for (let j = k; j < e; j++) idx.push(j);
+        idx.sort((a, b) => Number(isDead(members[a])) - Number(isDead(members[b])) || a - b); // не отвечающие — в конце
+        const rows = idx.map((j) => rowOf(members[j], j));
+        const nDead = idx.filter((j) => isDead(members[j])).length;
         out.push(h('li', { class: 'subfold' }, h('details', { class: 'gset' },
-          h('summary', 'Серверы подписки ' + subLabel(sb) + ' (' + (e - k) + ')'), h('ol', { class: 'members', start: String(k + 1) }, rows))));
+          h('summary', 'Серверы подписки ' + subLabel(sb) + ' (' + (e - k) + ')', nDead ? h('span', { class: 'small', style: 'color:var(--err);margin-left:8px' }, 'не отвечают: ' + nDead) : null), h('ol', { class: 'members', start: String(k + 1) }, rows))));
         k = e;
       } else { out.push(rowOf(members[k], k)); k++; }
     }
@@ -189,7 +203,7 @@ export default async function (root) {
     const memberRow = (m, k) => h('li',
         h('span', { class: 'mono small mute', style: 'min-width:20px' }, String(k + 1)),
         h('span', { class: 'grow' }, m, ' ', h('span', { class: 'small mute' }, kind(m)),
-          off(m) ? badge('выключен', 'warn') : null, delayBadge(m),
+          off(m) ? badge('выключен', 'warn') : null, isDead(m) ? badge('не отвечает', 'err') : null, delayBadge(m),
           ordered && k === 0 ? badge('основной', 'ok') : null, ordered && k > 0 ? h('span', { class: 'small mute' }, ' запасной') : null),
         sub && s.nodes.some((n) => n.name === m) ? null : [
         h('button', { class: 'btn sm', 'aria-label': 'Выше', disabled: k === 0, onclick: () => move(k, -1) }, '↑'),
@@ -235,4 +249,5 @@ export default async function (root) {
   apd(root, pageHead('Группы', 'Группа выбирает, через какой из узлов пойдёт трафик. Обычно хватает одной.'),
     top, list, more);
   draw();
+  loadDead();
 }

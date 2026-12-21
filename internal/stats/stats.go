@@ -385,6 +385,16 @@ func (s *Stats) Current(group string) string {
 	return ""
 }
 
+// ClearSuspectIf снимает отметку, только если она поставлена по причине why (обход узлов не должен
+// снимать отметку «данные не идут», поставленную проверкой загрузкой).
+func (s *Stats) ClearSuspectIf(name, why string) bool {
+	s.mu.Lock()
+	n := s.nodes[name]
+	match := n != nil && s.Now().Before(n.SuspectUntil) && n.SuspectWhy == why
+	s.mu.Unlock()
+	return match && s.ClearSuspect(name)
+}
+
 // IsSuspect: помечен ли узел как «пинг есть, данных нет».
 func (s *Stats) IsSuspect(name string) bool {
 	s.mu.Lock()
