@@ -133,6 +133,7 @@ type Scripts struct {
 	Up      string `json:"up"`
 	Down    string `json:"down"`
 	Refresh string `json:"-"` // повторное создание маршрутов (они исчезают, когда интерфейс переподключается)
+	Check   string `json:"-"` // команда: код 0, если правила панели на месте (прошивка может пересобрать брандмауэр)
 }
 
 // Generate строит скрипты.
@@ -214,7 +215,7 @@ func genNft(sp *Spec) *Scripts {
 		fmt.Fprintf(&up, "ip rule add fwmark %d lookup %d 2>/dev/null\n", sp.FwMark, sp.RouteTable)
 		fmt.Fprintf(&up, "ip route replace local 0.0.0.0/0 dev lo table %d\n", sp.RouteTable)
 	}
-	return &Scripts{Up: up.String(), Down: tolerant(down)}
+	return &Scripts{Up: up.String(), Down: tolerant(down), Check: "nft list table ip corepanel >/dev/null 2>&1"}
 }
 
 // tolerant добавляет «|| true» к командам снятия правил, чтобы отсутствие
@@ -322,7 +323,9 @@ func genIptables(sp *Spec) *Scripts {
 		fmt.Fprintf(&up, "ip rule add fwmark %d lookup %d 2>/dev/null\n", sp.FwMark, sp.RouteTable)
 		fmt.Fprintf(&up, "ip route replace local 0.0.0.0/0 dev lo table %d\n", sp.RouteTable)
 	}
-	return &Scripts{Up: up.String(), Down: tolerant(down.String())}
+	// цепочка и переход в неё из PREROUTING: KeeneticOS и fw4 пересобирают брандмауэр и стирают чужие правила
+	check := fmt.Sprintf("iptables -t %s -S PREROUTING 2>/dev/null | grep -q -- '-j %s'", table, chain)
+	return &Scripts{Up: up.String(), Down: tolerant(down.String()), Check: check}
 }
 
 // ---------- применение ----------
@@ -526,6 +529,15 @@ func ifaceRouteSnippet(iface string, table, pref int) string {
 }
 
 // Refresh повторно применяет маршруты узлов-интерфейсов (ошибки игнорируются).
+// RulesPresent сообщает, на месте ли правила панели. Без команды проверки считаем, что на месте.
+func (sc *Scripts) RulesPresent(ctx context.Context) bool {
+	if sc == nil || sc.Check == "" {
+		return true
+	}
+	_, err := run(ctx, sc.Check)
+	return err == nil
+}
+
 func (sc *Scripts) RunRefresh(ctx context.Context) {
 	if sc != nil && sc.Refresh != "" {
 		_, _ = run(ctx, sc.Refresh)

@@ -514,6 +514,7 @@ func (s *Supervisor) startLocked(set *model.Settings, userInitiated bool) error 
 		} else {
 			s.fw = sc
 			s.Logs.Add("[panel] правила прозрачного проксирования применены (" + sp.Mode + ", " + sp.Backend + ")")
+			go s.watchFirewall(sc, done)
 		}
 	}
 	// состояние нужно, чтобы новая панель (после обновления или аварийного перезапуска) подхватила ядро
@@ -1097,4 +1098,32 @@ func stripANSI(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
+}
+
+// watchFirewall возвращает правила прозрачного проксирования, если прошивка их стёрла: KeeneticOS и fw4 пересобирают
+// брандмауэр при переподключении WAN, смене интерфейсов и перезагрузке сети, и правила панели исчезают
+// (устройства тогда идут мимо ядра). Проверка раз в 20 с, пока работает ядро.
+func (s *Supervisor) watchFirewall(sc *firewall.Scripts, done <-chan struct{}) {
+	t := time.NewTicker(20 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-t.C:
+		}
+		if sc.RulesPresent(context.Background()) {
+			continue
+		}
+		select {
+		case <-done:
+			return
+		default:
+		}
+		if err := firewall.Apply(context.Background(), sc); err != nil {
+			s.Logs.Add("[panel] правила прозрачного проксирования пропали, вернуть не удалось: " + err.Error() + " (повторим)")
+			continue
+		}
+		s.Logs.Add("[panel] правила прозрачного проксирования пропали (прошивка пересобрала брандмауэр) — применены снова")
+	}
 }

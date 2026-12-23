@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"strings"
@@ -320,5 +321,35 @@ func TestIptablesWithoutAddrtype(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("нет %q в:\n%s", want, got)
 		}
+	}
+}
+
+func TestRulesPresent(t *testing.T) {
+	for _, be := range []string{"nft", "iptables"} {
+		sc, err := Generate(baseSpec("redirect", be))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sc.Check == "" {
+			t.Fatalf("%s: нет команды проверки", be)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/iptables", []byte("#!/bin/sh\n[ -f "+dir+"/present ] && echo '-A PREROUTING -j COREPANEL'\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	sc, _ := Generate(baseSpec("redirect", "iptables"))
+	if sc.RulesPresent(context.Background()) {
+		t.Error("правил нет, а проверка говорит, что есть")
+	}
+	if err := os.WriteFile(dir+"/present", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !sc.RulesPresent(context.Background()) {
+		t.Error("правила есть, а проверка говорит, что нет")
+	}
+	if !(&Scripts{}).RulesPresent(context.Background()) {
+		t.Error("без команды проверки считаем правила на месте")
 	}
 }
