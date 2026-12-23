@@ -335,11 +335,42 @@ func run(ctx context.Context, script string) (string, error) {
 
 // Apply применяет скрипт включения.
 func Apply(ctx context.Context, sc *Scripts) error {
-	if out, err := run(ctx, sc.Up); err != nil {
+	if out, err := run(ctx, "set -x\n"+sc.Up); err != nil {
 		_, _ = run(ctx, sc.Down)
-		return fmt.Errorf("не удалось применить правила: %v: %s", err, out)
+		return fmt.Errorf("не удалось применить правила: %v: %s", err, explain(out))
 	}
 	return nil
+}
+
+// explain убирает трассировку set -x, оставляя сообщение и команду, на которой
+// всё упало, и подсказывает причину, если в ядре нет нужного модуля.
+func explain(out string) string {
+	var msgs []string
+	last := ""
+	for _, l := range strings.Split(out, "\n") {
+		if strings.HasPrefix(l, "+ ") {
+			last = strings.TrimPrefix(l, "+ ")
+			continue
+		}
+		if l = strings.TrimSpace(l); l != "" {
+			msgs = append(msgs, l)
+		}
+	}
+	res := strings.Join(msgs, "; ")
+	if last != "" {
+		res += " (команда: " + last + ")"
+	}
+	if strings.Contains(res, "No chain/target/match") {
+		switch {
+		case strings.Contains(last, "TPROXY"):
+			res += ". В ядре роутера нет модуля TPROXY (xt_TPROXY): используйте режим redirect (только TCP) или TUN"
+		case strings.Contains(last, "REDIRECT"):
+			res += ". В ядре роутера нет модуля REDIRECT (ipt_REDIRECT/nf_nat): используйте режим TUN"
+		case strings.Contains(last, "addrtype"):
+			res += ". В ядре роутера нет модуля xt_addrtype"
+		}
+	}
+	return res
 }
 
 // Remove снимает правила (ошибки игнорируются: правил может не быть).
