@@ -13,6 +13,7 @@
 | ![Обзор](docs/screenshots/dashboard.png)<br>**Обзор**: сервис, трафик, выбор узла, поиск по подключениям | ![Тёмная тема](docs/screenshots/dashboard-dark.png)<br>**Тёмная тема** |
 | ![Узлы и VPN](docs/screenshots/nodes.png)<br>**Узлы и VPN**: AmneziaWG, VLESS Reality, Hysteria2, системный VPN | ![Группы](docs/screenshots/groups.png)<br>**Группы**: urltest и selector |
 | ![Маршрутизация](docs/screenshots/routing.png)<br>**Маршрутизация**: правила и наборы правил | ![DNS](docs/screenshots/dns.png)<br>**DNS**: remote, local и bootstrap |
+| ![Все соединения](docs/screenshots/live.png)<br>**Все соединения**: круглые диаграммы по выходу, хосту и клиенту, правило и выход каждого соединения | ![Все соединения, тёмная тема](docs/screenshots/live-dark.png)<br>**Все соединения**, тёмная тема |
 | ![English](docs/screenshots/dashboard-en.png)<br>**English interface** | ![Телефон](docs/screenshots/dashboard-mobile.png)<br>**Телефон** |
 
 ## Возможности
