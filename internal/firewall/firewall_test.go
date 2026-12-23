@@ -275,3 +275,16 @@ func TestTProxyUpIsIdempotent(t *testing.T) {
 		}
 	}
 }
+
+func TestExplain(t *testing.T) {
+	out := "+ iptables -t mangle -N CP\n+ iptables -t mangle -A CP -p tcp -j TPROXY --on-port 1\niptables: No chain/target/match by that name."
+	got := explain(out)
+	for _, w := range []string{"No chain/target/match", "команда: iptables -t mangle -A CP", "модуля TPROXY"} {
+		if !strings.Contains(got, w) {
+			t.Fatalf("нет %q в %q", w, got)
+		}
+	}
+	if strings.Contains(got, "mangle -N") {
+		t.Fatalf("лишняя трассировка: %q", got)
+	}
+}
