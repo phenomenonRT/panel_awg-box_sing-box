@@ -167,7 +167,7 @@ PATH=/opt/sbin:/opt/bin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin
 case "$1" in
   start)
     [ "$ENABLED" = yes ] || exit 0
-    if pidof corepanel >/dev/null 2>&1; then echo "corepanel уже запущен"; exit 0; fi
+    if pidof corepanel >/dev/null 2>&1 || killall -0 corepanel >/dev/null 2>&1; then echo "corepanel уже запущен"; exit 0; fi
     # в busybox на Keenetic может не быть nohup: игнорируем SIGHUP сами
     ( trap '' HUP; if command -v setsid >/dev/null 2>&1; then exec setsid /opt/sbin/corepanel $ARGS; else exec /opt/sbin/corepanel $ARGS; fi ) >/opt/var/log/corepanel.log 2>&1 </dev/null &
     echo "corepanel запущен" ;;
@@ -181,7 +181,16 @@ fi
 
 "$INIT" start >/dev/null 2>&1 || true
 sleep 2
-if ! pidof corepanel >/dev/null 2>&1 && ! pgrep -x corepanel >/dev/null 2>&1; then
+running() {
+  pidof corepanel >/dev/null 2>&1 && return 0
+  pgrep -x corepanel >/dev/null 2>&1 && return 0
+  killall -0 corepanel >/dev/null 2>&1 && return 0
+  ps 2>/dev/null | grep '[c]orepanel run' >/dev/null 2>&1
+}
+if ! running; then
+  echo "--- последние строки лога ---" >&2
+  tail -n 15 /opt/var/log/corepanel.log 2>/dev/null >&2 || true
+  echo "-----------------------------" >&2
   if [ "$UPGRADE" = yes ] && [ -s "$TMP/prev" ]; then
     say "новая версия не запустилась, возвращаю прежнюю"
     cp "$TMP/prev" "$BIN" && chmod 755 "$BIN" && "$INIT" start >/dev/null 2>&1 || true
