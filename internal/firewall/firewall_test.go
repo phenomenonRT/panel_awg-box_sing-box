@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -286,5 +287,38 @@ func TestExplain(t *testing.T) {
 	}
 	if strings.Contains(got, "mangle -N") {
 		t.Fatalf("лишняя трассировка: %q", got)
+	}
+}
+
+// Без модуля xt_addrtype (Keenetic) адреса роутера пропускаются списком, а скрипт не падает.
+func TestIptablesWithoutAddrtype(t *testing.T) {
+	dir := t.TempDir()
+	log := dir + "/log"
+	write := func(name, body string) {
+		if err := os.WriteFile(dir+"/"+name, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("iptables", `echo "$*" >> `+log+"\ncase \"$*\" in *--help*|*\" -D \"*) exit 1;; esac\nexit 0\n")
+	write("ip", "echo '2: br0    inet 192.168.1.1/24 brd 192.168.1.255 scope global br0'\necho '1: lo    inet 127.0.0.1/8 scope host lo'\n")
+	sc, err := Generate(baseSpec("redirect", "iptables"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-e")
+	cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin"}
+	cmd.Stdin = strings.NewReader(sc.Up)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("скрипт упал: %v\n%s", err, out)
+	}
+	b, _ := os.ReadFile(log)
+	got := string(b)
+	if strings.Contains(got, "--dst-type") {
+		t.Error("правило addrtype не должно применяться без модуля")
+	}
+	for _, want := range []string{"-d 127.0.0.0/8 -j RETURN", "-d 192.168.1.1 -j RETURN"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("нет %q в:\n%s", want, got)
+		}
 	}
 }
