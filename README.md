@@ -145,6 +145,20 @@ curl -s -H "X-API-Key: $KEY" "http://192.168.1.1:8088/api/stats?window=24h&event
 
 ## Установка
 
+### Установка одной командой (Keenetic и OpenWrt)
+
+Подключитесь к роутеру по SSH (на Keenetic — в Entware, порт 222 или 22) и выполните:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/phenomenonRT/panel_awg-box_sing-box/main/scripts/install.sh | sh
+# если curl нет:
+wget -qO- https://raw.githubusercontent.com/phenomenonRT/panel_awg-box_sing-box/main/scripts/install.sh | sh
+```
+
+Скрипт сам определит систему и процессор, скачает последний релиз, сверит контрольную сумму, положит бинарник (`/opt/sbin` на Keenetic, `/usr/bin` на OpenWrt), создаст init-скрипт, запустит панель и покажет адрес `http://<роутер>:8088`. Повторный запуск обновляет установленную версию (при неудачном запуске возвращается прежняя). На Keenetic нужен Entware (компонент «Пакеты OPKG»); если curl нет, скрипт поставит его через opkg.
+
+Настройки: `COREPANEL_VERSION=0.1.82` — конкретная версия, `COREPANEL_MIRROR=https://зеркало/` — если GitHub недоступен, `COREPANEL_ARCH=mipsle` — задать архитектуру вручную. Например: `curl -fsSL …/install.sh | COREPANEL_VERSION=0.1.82 sh`. Скрипт на реальном Keenetic пока не опробован.
+
 ### Пакеты
 
 Пакеты универсальные (`all`): процессор роутера определять не нужно. Возьмите файл своей системы из релиза, скопируйте на роутер и установите. При установке пакет сам скачает с GitHub бинарник той же версии и сверит контрольную сумму, поэтому роутеру нужен доступ в интернет.
@@ -172,7 +186,7 @@ curl -s -H "X-API-Key: $KEY" "http://192.168.1.1:8088/api/stats?window=24h&event
 
 ### Установка вручную (без интернета на роутере)
 
-Скопируйте бинарник и `scripts/install.sh` на роутер и выполните:
+Скопируйте бинарник и `scripts/install.sh` на роутер и выполните (`COREPANEL_BASE_URL` — каталог с файлами `corepanel-linux-<arch>` и `SHA256SUMS.txt`):
 
 ```sh
 sh install.sh /tmp/corepanel-linux-mipsle
