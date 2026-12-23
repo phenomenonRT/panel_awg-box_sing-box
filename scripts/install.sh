@@ -168,7 +168,8 @@ case "$1" in
   start)
     [ "$ENABLED" = yes ] || exit 0
     if pidof corepanel >/dev/null 2>&1; then echo "corepanel уже запущен"; exit 0; fi
-    (nohup /opt/sbin/corepanel $ARGS >/opt/var/log/corepanel.log 2>&1 &)
+    # в busybox на Keenetic может не быть nohup: игнорируем SIGHUP сами
+    ( trap '' HUP; if command -v setsid >/dev/null 2>&1; then exec setsid /opt/sbin/corepanel $ARGS; else exec /opt/sbin/corepanel $ARGS; fi ) >/opt/var/log/corepanel.log 2>&1 </dev/null &
     echo "corepanel запущен" ;;
   stop)    killall corepanel 2>/dev/null; echo "corepanel остановлен" ;;
   restart) "$0" stop; sleep 1; "$0" start ;;
