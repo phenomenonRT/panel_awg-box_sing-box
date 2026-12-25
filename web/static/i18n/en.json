@@ -2208,7 +2208,8 @@
 "Кбит/с (или -1, чтобы не проверять)": "Kbit/s (or -1 to skip the check)",
 "Мбит/с ниже порога": "Mbit/s is below the threshold of",
 "Минимальная скорость, Кбит/с": "Minimum speed, Kbit/s",
-"Эта проверка скачивает небольшой файл через каждый узел и смотрит, дошёл ли он целиком и с какой скоростью. Все узлы проверяются так при каждом обходе по расписанию. Узел, у которого файл не дошёл или шёл слишком медленно, получает отметку «пинг есть, данных нет», и группы «быстрый до сбоя» перестают на него возвращаться.": "This check downloads a small file through each node and verifies that it arrived in full, and how fast. All nodes are checked this way on every scheduled sweep. A node whose file did not arrive or was too slow is marked “ping OK, no data”, and “fast until failure” groups stop returning to it.",
 "наблюдение: минимальная скорость должна быть от 0 до": "monitoring: minimum speed must be from 0 to",
-"скорость": "speed"
+"скорость": "speed",
+"Эта проверка скачивает небольшой файл через каждый узел и смотрит, дошёл ли он целиком и с какой скоростью. Панель судит прежде всего по настоящему трафику: пока через узел быстро идут данные, файл не скачивается. Проверка запускается, когда скорость под нагрузкой обвалилась (тогда файл вчетверо больше), соединения встали, у узла уже есть отметка или о нём ничего не известно 6 часов. Узел, у которого файл не дошёл или шёл слишком медленно, получает отметку «пинг есть, данных нет», и группы «быстрый до сбоя» перестают на него возвращаться.": "This check downloads a small file through each node and verifies that it arrived in full, and how fast. The panel judges mainly by real traffic: while data flows quickly through a node, no file is downloaded. A check runs when the speed under load collapses (with a file four times larger), connections stall, the node is already marked, or nothing has been known about it for 6 hours. A node whose file did not arrive or was too slow is marked “ping OK, no data”, and “fast until failure” groups stop returning to it.",
+"скорость под нагрузкой упала, и проверка это подтвердила:": "speed under load collapsed, and the check confirmed it:"
 }

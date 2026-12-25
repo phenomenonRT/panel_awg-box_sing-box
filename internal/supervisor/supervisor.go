@@ -132,6 +132,7 @@ type Supervisor struct {
 	fwErr              string
 	fw                 *firewall.Scripts
 	ifw                *firewall.Scripts // маршруты устройств в свои интерфейсы
+	health             health            // оценка узлов по настоящему трафику
 	tfw                *firewall.Scripts // FORWARD для TUN (Keenetic)
 	nfw                *firewall.Scripts // маршруты узлов «Системный VPN (интерфейс)»
 	v6                 *firewall.Scripts // блокировка IPv6 на время работы ядра

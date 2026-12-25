@@ -129,3 +129,45 @@ func TestProbeSpeedFloor(t *testing.T) {
 		t.Error("скорость выше порога забракована")
 	}
 }
+
+// Файл качается по поводу: обвал скорости после быстрой передачи; тихий или всегда медленный узел не подозрителен.
+func TestHealthTriggers(t *testing.T) {
+	const floor = 0.5
+	now := time.Now()
+	at := func(i int) time.Time { return now.Add(time.Duration(i) * 15 * time.Second) }
+	var h health
+	for i := range 10 {
+		if h.observe("chat", 0.05, floor, at(i)) {
+			t.Fatal("всегда медленный узел принят за обвал")
+		}
+	}
+	h.observe("a", 20, floor, at(0))
+	if h.needsProbe("a", false) {
+		t.Error("узел с настоящим быстрым трафиком проверять незачем")
+	}
+	if !h.needsProbe("a", true) {
+		t.Error("узел с отметкой надо перепроверять")
+	}
+	got := 0
+	for i := 1; i <= 8; i++ {
+		if h.observe("a", 0.05, floor, at(i)) {
+			got++
+		}
+	}
+	if got != 1 {
+		t.Errorf("проверок по обвалу %d, нужна одна (дальше пауза)", got)
+	}
+	h.observe("b", 20, floor, at(0))
+	for i := 1; i <= 8; i++ {
+		if h.observe("b", 0, floor, at(i)) {
+			t.Fatal("тишина после загрузки принята за обвал")
+		}
+	}
+	if !h.needsProbe("new", false) {
+		t.Error("о новом узле ничего не известно")
+	}
+	h.checked("new")
+	if h.needsProbe("new", false) {
+		t.Error("только что проверенный простаивающий узел проверяется снова")
+	}
+}

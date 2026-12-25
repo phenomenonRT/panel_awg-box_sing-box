@@ -371,6 +371,7 @@ func rankMembers(ctx context.Context, set *model.Settings, members []string, tes
 func (s *Supervisor) probe(ctx context.Context, set *model.Settings, node string) probeResult {
 	r := dataProbe(ctx, set, node)
 	if !r.Skipped && ctx.Err() == nil {
+		s.health.checked(node)
 		s.Stats.Probe(node, r.ProbeResult)
 	}
 	return r
@@ -378,7 +379,8 @@ func (s *Supervisor) probe(ctx context.Context, set *model.Settings, node string
 
 // dataCheckDue: пора ли перепроверить передачу данных у текущего узла.
 func (s *Supervisor) dataCheckDue(set *model.Settings, st *failoverState, node string) bool {
-	return set.Monitor.DataCheck && set.ProbePort(node) != 0 && time.Since(st.lastProbe) >= set.Monitor.ProbeEvery()
+	return set.Monitor.DataCheck && set.ProbePort(node) != 0 && time.Since(st.lastProbe) >= set.Monitor.ProbeEvery() &&
+		!s.health.provenWithin(node, set.Monitor.ProbeEvery())
 }
 
 // currentMoves проверяет передачу данных у текущего узла; false — данные не идут (узел помечен).

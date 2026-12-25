@@ -129,7 +129,7 @@ func (s *Supervisor) watchMonitor(done <-chan struct{}) {
 			s.pollProxies(ctx, set, ms)
 			s.pollTraffic(ctx, set)
 		}
-		if !set.Monitor.StallOff && now.Sub(lastConns) >= connsEvery {
+		if (!set.Monitor.StallOff || set.Monitor.DataCheck) && now.Sub(lastConns) >= connsEvery {
 			lastConns = now
 			s.pollConnections(ctx, set, ms)
 		}
@@ -371,7 +371,11 @@ func (s *Supervisor) pollConnections(ctx context.Context, set *model.Settings, m
 		if !first && dt > 0 && r.down > 0 {
 			s.Stats.Observed(name, float64(r.down)*8/1e6/dt)
 		}
-		bad := r.stalled >= stallMinConns && r.healthy == 0
+		if !first && dt > 0 && set.Monitor.DataCheck && set.ProbePort(name) != 0 &&
+			s.health.observe(name, float64(r.down)*8/1e6/dt, set.Monitor.MinMbit(), now) {
+			go s.confirmSlow(ctx, set, name)
+		}
+		bad := !set.Monitor.StallOff && r.stalled >= stallMinConns && r.healthy == 0
 		if bad {
 			ms.streak[name]++
 		} else {

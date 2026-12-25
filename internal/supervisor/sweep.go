@@ -138,34 +138,43 @@ func (s *Supervisor) sweepOnce(ctx context.Context, set *model.Settings) int {
 	return len(dead)
 }
 
-// sweepData скачивает файл через каждый ответивший узел (по очереди, чтобы замеры не мешали друг другу):
-// пинг не показывает ни урезанную скорость, ни обрыв передачи, который начинается не сразу.
+// sweepData скачивает файл только через те узлы, про которые это нужно выяснить (см. health.go): отмеченные
+// как плохие и те, о которых давно ничего не известно. Узлы с настоящим трафиком не проверяются. По очереди,
+// чтобы замеры не мешали друг другу.
 func (s *Supervisor) sweepData(ctx context.Context, set *model.Settings, nodes []string) {
 	var items []ScanItem
 	var bad []string
+	wasSuspect := map[string]bool{}
 	for _, name := range nodes {
-		if set.ProbePort(name) == 0 {
+		suspect := s.Stats.IsSuspect(name)
+		if set.ProbePort(name) == 0 || !s.health.needsProbe(name, suspect) {
 			continue
 		}
-		r := dataProbe(ctx, set, name)
+		r := s.probe(ctx, set, name)
 		if ctx.Err() != nil {
 			return
 		}
-		if !r.Skipped {
-			s.Stats.Probe(name, r.ProbeResult)
-		}
+		wasSuspect[name] = suspect
 		items = append(items, ScanItem{Node: name, OK: r.OK, Skipped: r.Skipped, Error: r.Err})
 		if !r.Skipped && !r.OK {
 			bad = append(bad, name+": "+r.Err)
 		}
 	}
-	note := s.finishScan(set, items)
-	switch {
-	case len(bad) == 0:
+	if len(items) == 0 {
 		return
-	case note != "":
+	}
+	note := s.finishScan(set, items)
+	if note != "" {
+		// не прошёл никто — возможно, недоступен сам адрес проверки; но у кого отметка уже была, тот её сохраняет
+		for _, it := range items {
+			if !it.Skipped && !it.OK && wasSuspect[it.Node] {
+				s.markNoData(set, it.Node, it.Error)
+			}
+		}
 		s.Logs.Add("[panel] обход узлов: " + note)
 		return
 	}
-	s.Logs.Add("[panel] обход узлов: данные через узел не идут или идут слишком медленно — " + strings.Join(bad, "; "))
+	if len(bad) > 0 {
+		s.Logs.Add("[panel] обход узлов: данные через узел не идут или идут слишком медленно — " + strings.Join(bad, "; "))
+	}
 }
