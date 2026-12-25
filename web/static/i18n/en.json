@@ -2200,5 +2200,15 @@
 "соединение уже закрыто": "use of closed network connection",
 "операция отменена": "operation canceled",
 "Соединение": "Connection",
-"(жило": "(lived"
+"(жило": "(lived",
+"[panel] обход узлов:": "[panel] node sweep:",
+"[panel] обход узлов: данные через узел не идут или идут слишком медленно —": "[panel] node sweep: data does not pass through the node or is too slow —",
+"Без дополнительных загрузок панель смотрит на живые соединения. Если через один узел не менее трёх соединений отправили запросы и не получают ответа (ни разу или перестали получать) и так два опроса подряд (около 30 секунд), узел помечается «пинг есть, данных нет». Если проверка передачи данных включена, панель сначала проверит узел загрузкой, чтобы не принять за сбой обычные тихие соединения. Без неё возможны ложные срабатывания, когда узел почти не используется.": "Without extra downloads the panel watches live connections. If at least three connections through one node have sent requests and get no reply (never, or no longer) for two polls in a row (about 30 seconds), the node is marked “ping OK, no data”. If the data transfer check is on, the panel first checks the node with a download so that ordinary quiet connections are not taken for a failure. Without it false alarms are possible when a node is barely used.",
+"Если файл дошёл медленнее, узел считается непригодным: так ловится урезанная скорость. 0 — 500 Кбит/с, -1 — скорость не проверять.": "If the file arrived more slowly, the node is considered unusable: this catches throttled speed. 0 — 500 Kbit/s, -1 — do not check speed.",
+"Кбит/с (или -1, чтобы не проверять)": "Kbit/s (or -1 to skip the check)",
+"Мбит/с ниже порога": "Mbit/s is below the threshold of",
+"Минимальная скорость, Кбит/с": "Minimum speed, Kbit/s",
+"Эта проверка скачивает небольшой файл через каждый узел и смотрит, дошёл ли он целиком и с какой скоростью. Все узлы проверяются так при каждом обходе по расписанию. Узел, у которого файл не дошёл или шёл слишком медленно, получает отметку «пинг есть, данных нет», и группы «быстрый до сбоя» перестают на него возвращаться.": "This check downloads a small file through each node and verifies that it arrived in full, and how fast. All nodes are checked this way on every scheduled sweep. A node whose file did not arrive or was too slow is marked “ping OK, no data”, and “fast until failure” groups stop returning to it.",
+"наблюдение: минимальная скорость должна быть от 0 до": "monitoring: minimum speed must be from 0 to",
+"скорость": "speed"
 }

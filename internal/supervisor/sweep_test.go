@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"corepanel/internal/model"
 	"corepanel/internal/stats"
@@ -78,5 +79,53 @@ func TestSweepTargetsAndPeriod(t *testing.T) {
 	}
 	if set.Monitor.SweepEvery().Minutes() != 30 {
 		t.Errorf("период по умолчанию %v", set.Monitor.SweepEvery())
+	}
+}
+
+// Соединение работало и встало: клиент шлёт запрос, ответа нет. Крупная отдача файла и закрытие — не в счёт.
+func TestAnalyzeFrozenConnection(t *testing.T) {
+	nodes := map[string]bool{"a": true}
+	now := time.Now()
+	conn := func(id string, up, down uint64) clashConn {
+		return clashConn{ID: id, Upload: up, Download: down, Start: now.Add(-time.Hour).Format(time.RFC3339Nano), Chains: []string{"a"}}
+	}
+	step := func(prev map[string]connRec, up, down uint64) (*nodeRound, map[string]connRec) {
+		r, next := analyzeConnections([]clashConn{conn("1", up, down)}, prev, now, nodes, map[string]bool{})
+		return r["a"], next
+	}
+	_, prev := step(map[string]connRec{}, 5000, 900000)
+	r, prev := step(prev, 7000, 900000) // запрос без ответа
+	if r.stalled != 1 {
+		t.Fatalf("вставшее соединение не замечено: %+v", r)
+	}
+	r, prev = step(prev, 7000, 900000) // клиент ждёт молча — всё ещё стоит
+	if r.stalled != 1 {
+		t.Fatalf("состояние ожидания потеряно: %+v", r)
+	}
+	r, _ = step(prev, 7000, 950000) // данные пошли
+	if r.stalled != 0 || r.healthy != 1 {
+		t.Fatalf("после новых данных: %+v", r)
+	}
+	for name, up := range map[string]uint64{"закрытие": 5031, "отдача файла": 5000 + 10<<20, "тишина": 5000} {
+		_, p := step(map[string]connRec{}, 5000, 900000)
+		if r, _ := step(p, up, 900000); r.stalled != 0 {
+			t.Errorf("%s принято за зависание", name)
+		}
+	}
+}
+
+func TestProbeSpeedFloor(t *testing.T) {
+	ok := probeResult{ProbeResult: stats.ProbeResult{OK: true, Mbit: 0.2, Bytes: 256 << 10}}
+	var m model.Monitor
+	if r := tooSlow(ok, m.MinMbit()); r.OK || r.Err == "" {
+		t.Errorf("0,2 Мбит/с при пороге по умолчанию: %+v", r)
+	}
+	m.ProbeMinKbit = -1
+	if !tooSlow(ok, m.MinMbit()).OK {
+		t.Error("с -1 скорость не проверяется")
+	}
+	m.ProbeMinKbit = 100
+	if !tooSlow(ok, m.MinMbit()).OK {
+		t.Error("скорость выше порога забракована")
 	}
 }

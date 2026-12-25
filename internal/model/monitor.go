@@ -21,6 +21,9 @@ type Monitor struct {
 	ProbeURL string `json:"probe_url,omitempty"`
 	// ProbeKB — сколько килобайт скачивать за одну проверку (0 = 256).
 	ProbeKB int `json:"probe_kb,omitempty"`
+	// ProbeMinKbit — ниже этой скорости загрузки узел считается непригодным: так ловится урезанная скорость,
+	// при которой файл всё же доходит (0 = 500 Кбит/с, -1 — скорость не проверять).
+	ProbeMinKbit int `json:"probe_min_kbit,omitempty"`
 	// ProbeMinutes — как часто перепроверять текущий узел групп и узлы с отметкой (0 = 15).
 	ProbeMinutes int `json:"probe_minutes,omitempty"`
 	// ProbePort — первый из локальных портов проверки (0 = 19100); для каждого узла нужен свой порт подряд.
@@ -41,6 +44,8 @@ const (
 	MinProbeKB            = 32
 	MaxProbeKB            = 4096
 	DefaultProbeMinutes   = 15
+	DefaultProbeMinKbit   = 500
+	MaxProbeMinKbit       = 100000
 	MinProbeMinutes       = 5
 	MaxProbeMinutes       = 1440
 	DefaultProbePort      = 19100
@@ -60,6 +65,17 @@ func (m Monitor) KB() int {
 		return DefaultProbeKB
 	}
 	return min(max(m.ProbeKB, MinProbeKB), MaxProbeKB)
+}
+
+// MinMbit — порог скорости в Мбит/с; 0 — порога нет.
+func (m Monitor) MinMbit() float64 {
+	switch {
+	case m.ProbeMinKbit < 0:
+		return 0
+	case m.ProbeMinKbit == 0:
+		return DefaultProbeMinKbit / 1000.0
+	}
+	return float64(min(m.ProbeMinKbit, MaxProbeMinKbit)) / 1000
 }
 
 // ProbeEvery — как часто перепроверять передачу данных у текущих узлов.
@@ -182,6 +198,9 @@ func (s *Settings) validateMonitor(add func(level, f string, a ...any)) {
 	m := s.Monitor
 	if m.ProbeKB != 0 && (m.ProbeKB < MinProbeKB || m.ProbeKB > MaxProbeKB) {
 		add("error", "наблюдение: размер проверки должен быть от %d до %d КБ", MinProbeKB, MaxProbeKB)
+	}
+	if m.ProbeMinKbit < -1 || m.ProbeMinKbit > MaxProbeMinKbit {
+		add("error", "наблюдение: минимальная скорость должна быть от 0 до %d Кбит/с (или -1, чтобы не проверять)", MaxProbeMinKbit)
 	}
 	if m.ProbeMinutes != 0 && (m.ProbeMinutes < MinProbeMinutes || m.ProbeMinutes > MaxProbeMinutes) {
 		add("error", "наблюдение: период проверки передачи данных должен быть от %d до %d минут", MinProbeMinutes, MaxProbeMinutes)

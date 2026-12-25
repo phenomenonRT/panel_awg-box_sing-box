@@ -28,6 +28,7 @@ const (
 	pruneEvery    = time.Minute
 	stallAge      = 20 * time.Second // соединение моложе этого срока «без ответа» не считается
 	stallMinUp    = 1024             // отправлено не меньше, чем один запрос
+	stallMaxUp    = 64 << 10         // больше за опрос — это отдача файла, а не запросы без ответа
 	stallMinConns = 3                // столько соединений через узел должны ждать ответа одновременно
 	stallRounds   = 2                // и так — столько опросов подряд
 	maxConnsBody  = 8 << 20
@@ -71,7 +72,10 @@ func coreManaged(typ string) bool {
 	return typ == "urltest" || typ == "urltest_stable" || typ == "fallback"
 }
 
-type connRec struct{ up, down uint64 }
+type connRec struct {
+	up, down uint64
+	waiting  bool // передача шла и встала: запрос отправлен, ответа нет
+}
 
 // monitorState — что монитор помнит между опросами одного запуска ядра.
 type monitorState struct {
@@ -296,7 +300,7 @@ func analyzeConnections(conns []clashConn, prev map[string]connRec, now time.Tim
 	rounds := map[string]*nodeRound{}
 	next := make(map[string]connRec, len(conns))
 	for _, c := range conns {
-		next[c.ID] = connRec{up: c.Upload, down: c.Download}
+		next[c.ID] = connRec{up: c.Upload, down: c.Download, waiting: prev[c.ID].waiting}
 		if c.Metadata.Network != "" && !strings.EqualFold(c.Metadata.Network, "tcp") {
 			continue // у UDP односторонний обмен — норма
 		}
@@ -309,18 +313,29 @@ func analyzeConnections(conns []clashConn, prev map[string]connRec, now time.Tim
 			r = &nodeRound{}
 			rounds[node] = r
 		}
-		var delta uint64
-		if p, ok := prev[c.ID]; ok && c.Download >= p.down {
+		var delta, sent uint64
+		p, ok := prev[c.ID]
+		if ok && c.Upload >= p.up {
+			sent = c.Upload - p.up
+		}
+		if ok && c.Download >= p.down {
 			delta = c.Download - p.down
 		} else if !ok {
 			delta = c.Download
 		}
 		r.down += delta
+		// ждёт: после начала передачи клиент отправил запрос, а в ответ ничего (до первых новых данных)
+		waiting := delta == 0 && c.Download > 0 && (p.waiting || (sent >= stallMinUp && sent <= stallMaxUp))
+		rec := next[c.ID]
+		rec.waiting = waiting
+		next[c.ID] = rec
 		if delta > 0 {
 			r.healthy++
 			continue
 		}
-		if c.Download == 0 && c.Upload >= stallMinUp {
+		// ничего не получено ни разу — либо данные шли, а потом встали: клиент шлёт запросы, ответа нет
+		// (так выглядит блокировка уже работающего соединения). Крупная отдача файла сюда не попадает.
+		if waiting || (c.Download == 0 && c.Upload >= stallMinUp) {
 			if st, err := time.Parse(time.RFC3339Nano, c.Start); err == nil && now.Sub(st) >= stallAge {
 				r.stalled++
 			}
