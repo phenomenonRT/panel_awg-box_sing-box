@@ -132,6 +132,7 @@ type Supervisor struct {
 	fwErr              string
 	fw                 *firewall.Scripts
 	ifw                *firewall.Scripts // маршруты устройств в свои интерфейсы
+	tfw                *firewall.Scripts // FORWARD для TUN (Keenetic)
 	nfw                *firewall.Scripts // маршруты узлов «Системный VPN (интерфейс)»
 	v6                 *firewall.Scripts // блокировка IPv6 на время работы ядра
 	desired            bool
@@ -492,6 +493,15 @@ func (s *Supervisor) startLocked(set *model.Settings, userInitiated bool) error 
 	// устаревает, когда VPN-интерфейс появляется позже или переподключается, а маршрут в таблице
 	// «своего» интерфейса исчезает вместе с устройством
 	s.startRouteWatchesLocked(set, done)
+	if s.Info.OS == platform.Keenetic {
+		if sc := firewall.TunForward(set, s.Info.FirewallBE); sc != nil {
+			if err := firewall.Apply(context.Background(), sc); err != nil {
+				s.Logs.Add("[panel] разрешение FORWARD для TUN: " + err.Error() + " (повторим автоматически)")
+			}
+			s.tfw = sc
+			go s.watchFirewall(sc, done)
+		}
+	}
 	if sc := firewall.BlockIPv6(set); sc != nil {
 		if err := firewall.Apply(context.Background(), sc); err != nil {
 			s.Logs.Add("[panel] блокировка IPv6: " + err.Error())
@@ -811,6 +821,10 @@ func (s *Supervisor) onExit(cmd *exec.Cmd, err error) {
 		firewall.Remove(context.Background(), s.ifw)
 		s.ifw = nil
 	}
+	if s.tfw != nil {
+		firewall.Remove(context.Background(), s.tfw)
+		s.tfw = nil
+	}
 	if s.nfw != nil {
 		firewall.Remove(context.Background(), s.nfw)
 		s.nfw = nil
@@ -905,8 +919,8 @@ func (s *Supervisor) waitNetwork() {
 func (s *Supervisor) Stop() error {
 	s.mu.Lock()
 	s.desired, s.waitNet = false, false
-	cmd, done, fw, ifw, nfw, v6 := s.cmd, s.done, s.fw, s.ifw, s.nfw, s.v6
-	s.fw, s.ifw, s.nfw, s.v6 = nil, nil, nil, nil
+	cmd, done, fw, ifw, nfw, v6, tfw := s.cmd, s.done, s.fw, s.ifw, s.nfw, s.v6, s.tfw
+	s.fw, s.ifw, s.nfw, s.v6, s.tfw = nil, nil, nil, nil, nil
 	s.clearState()
 	s.mu.Unlock()
 
@@ -915,6 +929,9 @@ func (s *Supervisor) Stop() error {
 	}
 	if ifw != nil {
 		firewall.Remove(context.Background(), ifw)
+	}
+	if tfw != nil {
+		firewall.Remove(context.Background(), tfw)
 	}
 	if nfw != nil {
 		firewall.Remove(context.Background(), nfw)

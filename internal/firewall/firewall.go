@@ -375,6 +375,7 @@ func explain(out string) string {
 		case strings.Contains(last, "addrtype"):
 			res += ". В ядре роутера нет модуля xt_addrtype"
 		}
+		res += ". На Keenetic включите компонент «Модули ядра подсистемы Netfilter» (он появляется после установки компонента «Протокол IPv6»), затем перезагрузите роутер"
 	}
 	return res
 }
@@ -407,6 +408,21 @@ func BlockIPv6(s *model.Settings) *Scripts {
 		Up: "[ -d /proc/sys/net/ipv6 ] || exit 0\n" + // в ядре нет IPv6 — блокировать нечего
 			"ip -6 route replace unreachable ::/0 metric 1\n",
 		Down: "ip -6 route del unreachable ::/0 metric 1 2>/dev/null || true\n",
+	}
+}
+
+// TunForward разрешает в цепочке FORWARD трафик через TUN-интерфейс ядра. На Keenetic ACL-цепочки прошивки
+// (NDM) могут отбрасывать пакеты, идущие через чужой tun-интерфейс. Нужен только для iptables при включённом TUN.
+func TunForward(s *model.Settings, backend string) *Scripts {
+	if !s.Tun.Enabled || backend != "iptables" || !ifaceRe.MatchString(s.Tun.Name) {
+		return nil
+	}
+	n := s.Tun.Name
+	del := fmt.Sprintf("iptables -D FORWARD -i %s -j ACCEPT 2>/dev/null || true\niptables -D FORWARD -o %s -j ACCEPT 2>/dev/null || true\n", n, n)
+	return &Scripts{
+		Up:    del + fmt.Sprintf("iptables -I FORWARD 1 -i %s -j ACCEPT\niptables -I FORWARD 1 -o %s -j ACCEPT\n", n, n),
+		Down:  del,
+		Check: fmt.Sprintf("iptables -C FORWARD -i %s -j ACCEPT 2>/dev/null && iptables -C FORWARD -o %s -j ACCEPT 2>/dev/null", n, n),
 	}
 }
 

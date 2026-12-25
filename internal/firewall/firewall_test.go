@@ -353,3 +353,22 @@ func TestRulesPresent(t *testing.T) {
 		t.Error("без команды проверки считаем правила на месте")
 	}
 }
+
+func TestTunForward(t *testing.T) {
+	s := model.Default()
+	if TunForward(s, "iptables") != nil {
+		t.Error("TUN выключен — правил быть не должно")
+	}
+	s.Tun.Enabled = true
+	if TunForward(s, "nft") != nil {
+		t.Error("для nft правила не нужны")
+	}
+	sc := TunForward(s, "iptables")
+	if sc == nil || !strings.Contains(sc.Up, "iptables -I FORWARD 1 -i tun0 -j ACCEPT") || !strings.Contains(sc.Check, "-C FORWARD -o tun0") {
+		t.Fatalf("неверные правила: %+v", sc)
+	}
+	s.Tun.Name = "bad name; rm"
+	if TunForward(s, "iptables") != nil {
+		t.Error("недопустимое имя интерфейса принято")
+	}
+}

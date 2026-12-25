@@ -88,6 +88,20 @@ ensure_downloader() {
   command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || die "нет ни curl, ни wget"
 }
 
+# на Keenetic панели нужны ip-full (правила «oif» для узлов-интерфейсов) и iptables из Entware
+ensure_keenetic_deps() {
+  [ "$PLAT" = keenetic ] && command -v opkg >/dev/null 2>&1 || return 0
+  need=""
+  opkg list-installed 2>/dev/null | grep -q '^ip-full ' || need="$need ip-full"
+  command -v iptables >/dev/null 2>&1 || need="$need iptables"
+  [ -n "$need" ] || return 0
+  say "ставлю через opkg:$need"
+  opkg update >/dev/null 2>&1 || true
+  # shellcheck disable=SC2086
+  opkg install $need >/dev/null 2>&1 || say "не удалось поставить:$need (панель запустится, но часть возможностей будет недоступна)"
+}
+ensure_keenetic_deps
+
 SRC="${1:-}"
 if [ -n "$SRC" ]; then
   [ -f "$SRC" ] || die "нет файла $SRC"
