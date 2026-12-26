@@ -288,8 +288,9 @@ func genIptables(sp *Spec) *Scripts {
 	up.WriteString("# corepanel: включение прозрачного проксирования (iptables)\n")
 	up.WriteString(tolerant(down.String()))
 	skip := func(t, c string) {
-		// на части прошивок (Keenetic) в ядре нет xt_addrtype: тогда пропускаем адреса самого роутера по списку
-		fmt.Fprintf(&up, "if iptables -m addrtype --help >/dev/null 2>&1; then\n  iptables -t %s -A %s -m addrtype --dst-type LOCAL -j RETURN\nelse\n"+
+		// на части прошивок (Keenetic) в ядре нет xt_addrtype, хотя сама программа iptables его знает: поэтому
+		// пробуем настоящее правило, а при отказе пропускаем адреса самого роутера по списку
+		fmt.Fprintf(&up, "if ! iptables -t %s -A %s -m addrtype --dst-type LOCAL -j RETURN 2>/dev/null; then\n"+
 			"  iptables -t %s -A %s -d 127.0.0.0/8 -j RETURN\n"+
 			"  for a in $(ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1); do iptables -t %s -A %s -d \"$a\" -j RETURN; done\nfi\n", t, c, t, c, t, c)
 		for _, e := range exclude {
