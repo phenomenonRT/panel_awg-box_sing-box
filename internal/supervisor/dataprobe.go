@@ -48,7 +48,17 @@ func dataProbe(ctx context.Context, set *model.Settings, node string) probeResul
 	c.Close()
 
 	target, want, sized := set.Monitor.URL()
-	return fetchVia(ctx, "http://"+addr, target, want, sized)
+	return tooSlow(fetchVia(ctx, "http://"+addr, target, want, sized), set.Monitor.MinMbit())
+}
+
+// tooSlow бракует узел, у которого файл дошёл, но медленнее порога: провайдер может не блокировать
+// соединение, а прижимать его скорость.
+func tooSlow(r probeResult, minMbit float64) probeResult {
+	if r.OK && minMbit > 0 && r.Mbit < minMbit {
+		r.OK = false
+		r.Err = fmt.Sprintf("скорость %.2f Мбит/с ниже порога %.2f Мбит/с", r.Mbit, minMbit)
+	}
+	return r
 }
 
 // fetchVia скачивает target через HTTP-прокси proxy и сообщает, дошло ли нужное число байт.
