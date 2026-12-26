@@ -20,7 +20,7 @@ export function topParts(list, max = 5, rest = 'Остальные') {
   return parts;
 }
 
-// parts: [{key,label,value,color,tip,rest}]; opts: {size, pie, center:{main,sub}, onPick, active, name}
+// parts: [{key,label,value,color,tip,rest}]; opts: {size, pie, center:{main,sub}, onPick, active, name, gap}
 export function ring(parts, opts = {}) {
   const size = opts.size || 96;
   const total = parts.reduce((a, p) => a + p.value, 0);
@@ -34,8 +34,8 @@ export function ring(parts, opts = {}) {
   let off = 0;
   for (const p of parts) {
     if (!(p.value > 0) || !total) continue;
-    const len = (p.value / total) * C;
-    const c = svgEl('circle', { cx: 50, cy: 50, r: R, fill: 'none', stroke: p.color, 'stroke-width': W, 'stroke-dasharray': len.toFixed(2) + ' ' + (C - len).toFixed(2), 'stroke-dashoffset': (-off).toFixed(2), transform: 'rotate(-90 50 50)', class: 'rg-seg' + (opts.active != null && opts.active !== p.key ? ' dim' : '') });
+    const len = (p.value / total) * C, seen = Math.max(0, len - (opts.gap || 0));
+    const c = svgEl('circle', { cx: 50, cy: 50, r: R, fill: 'none', stroke: p.color, 'stroke-width': W, 'stroke-dasharray': seen.toFixed(2) + ' ' + (C - seen).toFixed(2), 'stroke-dashoffset': (-off).toFixed(2), transform: 'rotate(-90 50 50)', class: 'rg-seg' + (opts.active != null && opts.active !== p.key ? ' dim' : '') });
     const tip = svgEl('title');
     tip.textContent = p.tip || (p.label + ': ' + p.value);
     c.append(tip);

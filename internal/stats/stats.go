@@ -107,6 +107,8 @@ type nodeRec struct {
 	ObsAt      time.Time `json:"obs_at,omitempty"`
 
 	Hours [hours]bucket `json:"hours"`
+	// Bad — для каждого часа суток два последних дня (номер дня), когда узел в этот час был плохим.
+	Bad [hours][2]int64 `json:"bad,omitempty"`
 }
 
 type groupRec struct {
@@ -355,10 +357,59 @@ func (s *Stats) SetSuspect(name string, ttl time.Duration, why string) bool {
 	if fresh {
 		n.NoData++
 		n.NoDataAt = now
+		n.markBad(now)
 		n.bucket(now).NoData++
 		s.event(Event{Kind: EvNoData, Node: name, Detail: why})
 	}
 	return fresh
+}
+
+func dayOf(t time.Time) int64 { _, off := t.Zone(); return (t.Unix() + int64(off)) / 86400 }
+
+func (n *nodeRec) markBad(now time.Time) {
+	h, d := now.Hour(), dayOf(now)
+	if n.Bad[h][0] != d {
+		n.Bad[h][0], n.Bad[h][1] = d, n.Bad[h][0]
+	}
+}
+
+// BadThisHour — узлы, которые в этот час суток подводили не меньше чем в двух разных днях за неделю.
+func (s *Stats) BadThisHour() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.Now()
+	h, today := now.Hour(), dayOf(now)
+	var out []string
+	for name, n := range s.nodes {
+		if b := n.Bad[h]; b[1] != 0 && today-b[1] <= 7 {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// quality — 24 значения по часам суток (0–23) за последние сутки: 0 — нет данных, 1 — хорошо,
+// 2 — с перебоями, 3 — плохо.
+func (n *nodeRec) quality(now time.Time) []int {
+	out := make([]int, hours)
+	for _, b := range n.Hours {
+		age := hourOf(now) - b.Hour
+		if b.Hour == 0 || age < 0 || age >= hours {
+			continue
+		}
+		q := 0
+		switch {
+		case b.NoData > 0 || b.Checks > 0 && b.Fails*2 >= b.Checks:
+			q = 3
+		case b.Fails > 0:
+			q = 2
+		case b.Checks > 0:
+			q = 1
+		}
+		out[time.Unix(b.Hour*3600, 0).In(now.Location()).Hour()] = q
+	}
+	return out
 }
 
 // ClearSuspect снимает отметку; true, если она была.
@@ -516,8 +567,9 @@ type NodeReport struct {
 	SpeedAt  time.Time `json:"speed_at,omitempty"`
 	ProbeErr string    `json:"probe_err,omitempty"`
 	ProbeAt  time.Time `json:"probe_at,omitempty"`
-	Obs      float64   `json:"obs"`  // Мбит/с по живому трафику
-	Peak     float64   `json:"peak"` // наибольшая из замеченных скоростей
+	Obs      float64   `json:"obs"`     // Мбит/с по живому трафику
+	Peak     float64   `json:"peak"`    // наибольшая из замеченных скоростей
+	Quality  []int     `json:"quality"` // по часам суток за последние сутки: 0 нет данных, 1 хорошо, 2 перебои, 3 плохо
 
 	score int
 }
@@ -610,6 +662,7 @@ func (s *Stats) Report(protocols map[string]string, window string, events int) R
 			LastOK: n.LastOK, LastFail: n.LastFail,
 			Speed: round1(n.Speed), SpeedAt: n.SpeedAt, ProbeErr: n.ProbeErr, ProbeAt: n.ProbeAt,
 			Obs: round1(n.Obs), Peak: round1(n.Peak), InReserve: reserved[name],
+			Quality: n.quality(now),
 		}
 		if checks > 0 {
 			nr.FailPct = fails * 100 / checks

@@ -1,5 +1,6 @@
 import { apd, h, clear, pageHead, badge, note, field, fgrid, num, txt, chk, why, toast, toastErr, copy, fmtDur, confirmBox } from '../ui.js';
 import { get, post } from '../api.js';
+import { ring } from '../rings.js';
 import * as st from '../state.js';
 
 const S = st.S;
@@ -15,6 +16,8 @@ const STATUS = {
 };
 const WHY = { start: 'первый выбор', down: 'узел не отвечал', no_data: 'пинг есть, данные не шли', recovered: 'вернулись с direct', reserve: 'других рабочих нет', core: 'выбрало ядро' };
 const EV = { switch: 'переключение', down: 'узел упал', up: 'узел поднялся', no_data: 'пинг есть, данных нет', data_ok: 'данные снова идут' };
+// качество узла по часам: 0 — нет данных, 1 — хорошо, 2 — были сбои, 3 — плохо
+const QUAL = [['нет данных', 'var(--line)'], ['работал', 'var(--ok)'], ['были сбои', 'var(--warn)'], ['плохо', 'var(--err)']];
 const GTYPE = { failover: 'быстрый до сбоя', failover_reserve: 'быстрый до сбоя, без возврата', urltest: 'авто по пингу', urltest_stable: 'авто, стабильный', fallback: 'по порядку', selector: 'ручной выбор', loadbalance: 'балансировка' };
 
 function ago(iso) {
@@ -76,6 +79,20 @@ export default async function (root) {
     }));
   }
 
+  function quality(rep) {
+    const list = rep.nodes.filter((n) => n.quality && n.quality.some((q) => q));
+    if (!list.length) return h('p', { class: 'mute' }, 'Диаграммы появятся после первых проверок узлов.');
+    return h('div', null,
+      h('p', { class: 'small mute' }, 'Круг — сутки по часам роутера: полночь сверху, дальше по часовой стрелке. Зелёный — узел работал, жёлтый — были сбои, красный — плохо, серый — нет данных.'),
+      h('div', { class: 'row', style: 'flex-wrap:wrap;gap:16px;align-items:flex-start' }, list.map((n) => {
+        const bad = n.quality.filter((q) => q === 3).length;
+        const parts = n.quality.map((q, i) => ({ value: 1, color: QUAL[q][1], tip: String(i).padStart(2, '0') + ':00 — ' + QUAL[q][0] }));
+        return h('div', { style: 'text-align:center;width:140px' },
+          ring(parts, { size: 112, gap: 1.2, name: n.name, center: { main: String(bad), sub: 'плохо' } }),
+          h('div', { class: 'small', style: 'overflow-wrap:anywhere' }, n.name));
+      })));
+  }
+
   function protocols(rep) {
     if (!rep.protocols.length) return h('p', { class: 'mute' }, 'Нет данных.');
     return tableOf(['Протокол', 'Узлов', 'Проблемных', 'Проверок / сбоев', 'Падений', 'Без данных', 'Средняя скорость'], rep.protocols.map((p) => h('tr',
@@ -124,6 +141,30 @@ export default async function (root) {
       sc.note ? note('warn', sc.note) : null, results);
   }
 
+  // ---- дополнительные функции: каждая включается отдельно ----
+  function extraCard() {
+    const m = s.monitor;
+    return h('div', { class: 'card' },
+      h('h3', 'Дополнительные функции'),
+      h('p', { class: 'small mute' }, 'Все по умолчанию выключены. После изменения сохраните и примените настройки.'),
+      why('Что делают эти функции',
+        h('p', null, 'Разрыв соединений: когда группа «быстрый до сбоя» уходит с плохого узла, старые соединения через него закрываются, и приложения сразу подключаются через новый.'),
+        h('p', null, 'Прямая проверка: перед тем как отметить узел, тот же файл скачивается без прокси. Если и напрямую плохо, виноват канал или адрес проверки, а не узел. Нужна включённая проверка передачи данных. Адрес по умолчанию сам может быть замедлен провайдером, тогда укажите свой.'),
+        h('p', null, 'Память по часам: если узел подводил в один и тот же час хотя бы два дня за неделю, в этот час группа его избегает и проверяет вне очереди. Хранится в памяти и пропадает после перезагрузки роутера.'),
+        h('p', null, 'Подсказка по протоколам: если плохи все узлы одного протокола, а другой работает, появится уведомление в колокольчике. Работает вместе с обходом узлов по расписанию.'),
+        h('p', null, 'Telegram: сообщение, когда в группе «быстрый до сбоя» не осталось рабочих узлов, не чаще раза в час. Отправляется через рабочий узел, а если такого нет — напрямую. Токен бота хранится в настройках панели.')),
+      chk(m, 'kill_conns', 'Разрывать соединения плохого узла после переключения'),
+      chk(m, 'direct_check', 'Проверять напрямую, виноват узел или интернет'),
+      fgrid(field('Адрес файла для прямой проверки', txt(m, 'direct_url', { ph: 'тот же, что для узлов' }), 'Пусто — тот же адрес, что и для проверки узлов.')),
+      chk(m, 'hour_memory', 'Помнить, в какие часы узел плохой'),
+      chk(m, 'quality_chart', 'Показывать диаграммы качества узлов за сутки'),
+      chk(m, 'proto_hint', 'Подсказывать, когда не работает целый протокол'),
+      chk(m, 'telegram', 'Сообщать в Telegram, когда в группе не осталось рабочих узлов'),
+      fgrid(
+        field('Токен бота', txt(m, 'tg_token', { type: 'password', ph: '123456:ABC…' }), 'Выдаёт @BotFather при создании бота.'),
+        field('ID чата', txt(m, 'tg_chat', { ph: '123456789' }), 'Числовой ID или @имя канала. Боту нужно сначала написать первым.')));
+  }
+
   async function scan() {
     try { await post('api/stats/scan'); toast('Проверка запущена', 'ok', 1800); load(); } catch (e) { toastErr(e); }
   }
@@ -167,9 +208,10 @@ export default async function (root) {
       summary(rep),
       h('h3', { class: 'gsec' }, 'Группы'), groups(rep),
       h('h3', { class: 'gsec' }, 'Узлы'), nodes(rep),
+      s.monitor.quality_chart ? h('h3', { class: 'gsec' }, 'Качество за сутки') : null, s.monitor.quality_chart ? quality(rep) : null,
       h('h3', { class: 'gsec' }, 'Протоколы'), protocols(rep),
       h('h3', { class: 'gsec' }, 'Последние события'), events(rep),
-      h('h3', { class: 'gsec' }, 'Передача данных'), monitorCard(data),
+      h('h3', { class: 'gsec' }, 'Передача данных'), monitorCard(data), extraCard(),
       keyCard(data));
   }
 

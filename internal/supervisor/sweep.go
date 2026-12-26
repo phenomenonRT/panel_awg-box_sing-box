@@ -135,6 +135,7 @@ func (s *Supervisor) sweepOnce(ctx context.Context, set *model.Settings) int {
 		}
 		s.sweepData(ctx, set, alive)
 	}
+	s.protoHint(set, targets)
 	return len(dead)
 }
 

@@ -29,5 +29,8 @@ func probeList(s *model.Settings, p *plan) []probeItem {
 		}
 		out = append(out, probeItem{node: name, port: s.Monitor.PortBase() + i, tag: probeTag(i)})
 	}
+	if port := s.ProbePort("direct"); port != 0 {
+		out = append(out, probeItem{node: "direct", port: port, tag: probeTag(model.MaxProbeTargets)})
+	}
 	return out
 }

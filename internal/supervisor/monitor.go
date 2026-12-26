@@ -263,6 +263,35 @@ func (s *Supervisor) pollTraffic(ctx context.Context, set *model.Settings) {
 	}
 }
 
+// clashDelete — DELETE к Clash API (разрыв соединения).
+func clashDelete(ctx context.Context, set *model.Settings, path string) error {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(set.General.Controller))
+	if err != nil {
+		return err
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, (&url.URL{Scheme: "http", Host: net.JoinHostPort(host, port), Path: path}).String(), nil)
+	if err != nil {
+		return err
+	}
+	if secret := set.General.Secret; secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("Clash API вернул HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
 type clashConn struct {
 	ID       string   `json:"id"`
 	Upload   uint64   `json:"upload"`
