@@ -110,3 +110,28 @@ func TestProbeSkipsUnsupportedNodeButKeepsPorts(t *testing.T) {
 		t.Error("номера портов остальных узлов не должны сдвигаться")
 	}
 }
+
+func TestProbeDirectInbound(t *testing.T) {
+	s := probeSettings()
+	s.Monitor.DirectCheck = true
+	port := s.ProbePort("direct")
+	if port != s.Monitor.PortBase()+model.MaxProbeTargets {
+		t.Fatalf("порт прямой проверки: %d", port)
+	}
+	in, rules, _ := parse(t, s)
+	tag := ""
+	for _, i := range in {
+		if p, ok := i["listen_port"].(float64); ok && int(p) == port {
+			tag = i["tag"].(string)
+		}
+	}
+	if tag == "" {
+		t.Fatal("нет входа для прямой проверки")
+	}
+	for _, r := range rules {
+		if v, ok := r["inbound"].([]any); ok && len(v) == 1 && v[0] == tag && r["outbound"] == "direct" {
+			return
+		}
+	}
+	t.Fatalf("вход %s не направлен в direct: %v", tag, rules)
+}

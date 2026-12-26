@@ -3,6 +3,7 @@ package model
 import (
 	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,16 @@ type Monitor struct {
 	// ProbeMinKbit — ниже этой скорости загрузки узел считается непригодным: так ловится урезанная скорость,
 	// при которой файл всё же доходит (0 = 500 Кбит/с, -1 — скорость не проверять).
 	ProbeMinKbit int `json:"probe_min_kbit,omitempty"`
+	// Дополнительные функции, все по умолчанию выключены.
+	KillConns    bool   `json:"kill_conns,omitempty"`    // разрывать соединения плохого узла после переключения
+	DirectCheck  bool   `json:"direct_check,omitempty"`  // перед отметкой сравнить с загрузкой напрямую
+	DirectURL    string `json:"direct_url,omitempty"`    // файл для прямой проверки (пусто — тот же, что для узлов)
+	HourMemory   bool   `json:"hour_memory,omitempty"`   // помнить, в какие часы узел плох
+	QualityChart bool   `json:"quality_chart,omitempty"` // круговая диаграмма качества за сутки
+	ProtoHint    bool   `json:"proto_hint,omitempty"`    // сообщать, когда плохи все узлы одного протокола
+	Telegram     bool   `json:"telegram,omitempty"`      // писать в Telegram, когда в группе не осталось рабочих узлов
+	TGToken      string `json:"tg_token,omitempty"`
+	TGChat       string `json:"tg_chat,omitempty"`
 	// ProbeMinutes — как часто перепроверять текущий узел групп и узлы с отметкой (0 = 15).
 	ProbeMinutes int `json:"probe_minutes,omitempty"`
 	// ProbePort — первый из локальных портов проверки (0 = 19100); для каждого узла нужен свой порт подряд.
@@ -185,6 +196,12 @@ func (s *Settings) ProbeTargets() []string {
 
 // ProbePort — порт проверки узла; 0, если узел не проверяется.
 func (s *Settings) ProbePort(node string) int {
+	if node == "direct" { // вход для сравнения с прямым соединением — сразу после входов узлов
+		if s.Monitor.DataCheck && s.Monitor.DirectCheck {
+			return s.Monitor.PortBase() + MaxProbeTargets
+		}
+		return 0
+	}
 	for i, n := range s.ProbeTargets() {
 		if n == node {
 			return s.Monitor.PortBase() + i
@@ -198,6 +215,12 @@ func (s *Settings) validateMonitor(add func(level, f string, a ...any)) {
 	m := s.Monitor
 	if m.ProbeKB != 0 && (m.ProbeKB < MinProbeKB || m.ProbeKB > MaxProbeKB) {
 		add("error", "наблюдение: размер проверки должен быть от %d до %d КБ", MinProbeKB, MaxProbeKB)
+	}
+	if m.Telegram && (!tgTokenRe.MatchString(m.TGToken) || !tgChatRe.MatchString(m.TGChat)) {
+		add("error", "наблюдение: для Telegram нужны токен бота (вида 123456:ABC…) и ID чата (число или @имя)")
+	}
+	if m.DirectURL != "" && !strings.HasPrefix(m.DirectURL, "http://") && !strings.HasPrefix(m.DirectURL, "https://") {
+		add("error", "наблюдение: адрес для прямой проверки должен начинаться с http:// или https://")
 	}
 	if m.ProbeMinKbit < -1 || m.ProbeMinKbit > MaxProbeMinKbit {
 		add("error", "наблюдение: минимальная скорость должна быть от 0 до %d Кбит/с (или -1, чтобы не проверять)", MaxProbeMinKbit)
@@ -258,3 +281,8 @@ func (s *Settings) validateMonitor(add func(level, f string, a ...any)) {
 		add("warn", "наблюдение: передача данных проверяется только у первых %d узлов групп", MaxProbeTargets)
 	}
 }
+
+var (
+	tgTokenRe = regexp.MustCompile(`^\d+:[A-Za-z0-9_-]{20,}$`)
+	tgChatRe  = regexp.MustCompile(`^(-?\d+|@[A-Za-z0-9_]{4,})$`)
+)

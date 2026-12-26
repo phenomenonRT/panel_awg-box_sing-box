@@ -45,6 +45,7 @@ type failoverState struct {
 	lastProbe time.Time // когда в последний раз проверялась передача данных у текущего узла
 	kicked    string    // текущий узел, из-за отметки «данные не идут» которого проверка уже внеочередная
 	noted     time.Time // когда в последний раз писали, что адрес проверки, похоже, недоступен
+	hourSeen  int64     // час, в начале которого уже перепроверен «плохой в это время» узел
 }
 
 func (s *Supervisor) watchFailover(done <-chan struct{}) {
@@ -139,7 +140,7 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 			switch {
 			case !ok:
 				why = stats.WhyDown
-			case s.dataCheckDue(set, st, group.Now) && !s.currentMoves(ctx, set, st, group.Now):
+			case (s.dataCheckDue(set, st, group.Now) || s.badHourDue(set, st, group.Now)) && !s.currentMoves(ctx, set, st, group.Now):
 				why = stats.WhyNoData
 			}
 		}
@@ -165,6 +166,11 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 	}
 	for _, n := range s.Stats.Suspects() {
 		skip[n] = true
+	}
+	if set.Monitor.HourMemory {
+		for _, n := range s.Stats.BadThisHour() {
+			skip[n] = true
+		}
 	}
 	var verify func(context.Context, string) verdict
 	errs := map[string]string{}
@@ -197,6 +203,7 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 			s.Logs.Add(fmt.Sprintf("[panel] группа %s: ни один узел не отвечает, повторяю проверку", g.Name))
 			st.allDown = true
 		}
+		s.notifyDown(set, g.Name)
 		return failoverRetry
 	}
 	if p.verified {
@@ -221,6 +228,12 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		}
 		s.Logs.Add(fmt.Sprintf("[panel] группа %s: выбран узел %s (%d мс) — %s", g.Name, p.name, p.delay, reason))
 		s.Stats.Switch(g.Name, group.Now, p.name, code)
+		if p.name == "direct" && st.picked {
+			s.notifyDown(set, g.Name)
+		}
+		if set.Monitor.KillConns && st.picked && group.Now != "direct" && (why == stats.WhyDown || why == stats.WhyNoData) {
+			s.killConns(ctx, set, g.Name, group.Now)
+		}
 	}
 	delete(st.reserve, p.name)
 	st.picked, st.allDown = true, false
@@ -394,19 +407,23 @@ func (s *Supervisor) currentMoves(ctx context.Context, set *model.Settings, st *
 		s.Stats.ClearSuspect(node)
 		return true
 	}
-	s.markNoData(set, node, r.Err)
-	return false
+	return !s.markNoData(set, node, r.Err)
 }
 
 // markNoData помечает узел «пинг есть, данных нет»: в группах «быстрый до сбоя» на него не возвращаются, пока
 // отметка не истечёт или проверка загрузкой не пройдёт.
-func (s *Supervisor) markNoData(set *model.Settings, node, detail string) {
+// false — отметка не поставлена: напрямую тоже плохо, значит, виноват не узел.
+func (s *Supervisor) markNoData(set *model.Settings, node, detail string) bool {
 	if detail == "" {
 		detail = "данные не передаются"
+	}
+	if !s.nodeToBlame(set, node) {
+		return false
 	}
 	if s.Stats.SetSuspect(node, set.Monitor.SuspectTTL(), detail) {
 		s.Logs.Add(fmt.Sprintf("[panel] узел %s не передаёт данные (пинг есть): %s", node, detail))
 	}
+	return true
 }
 
 // clashDelay — задержка выхода name в мс через Clash API ядра.
