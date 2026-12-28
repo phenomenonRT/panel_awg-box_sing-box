@@ -31,9 +31,6 @@ import (
 // failoverRetry — повтор, пока ядро не отвечает или ни один узел не прошёл проверку.
 const failoverRetry = 5 * time.Second
 
-// failoverParallel — сколько узлов проверять одновременно (роутеры слабые).
-const failoverParallel = 4
-
 // maxVerify — у скольких кандидатов за один выбор проверять передачу данных: каждая неудачная проверка
 // длится до probeTimeout, а пока выбор не сделан, пользователь сидит без связи.
 const maxVerify = 4
@@ -433,7 +430,7 @@ func rankMembers(ctx context.Context, set *model.Settings, members []string, tes
 		wg  sync.WaitGroup
 		out []ranked
 	)
-	slots := make(chan struct{}, failoverParallel)
+	slots := make(chan struct{}, set.ConnLimit.ParallelChecks())
 	for _, m := range members {
 		wg.Add(1)
 		slots <- struct{}{}

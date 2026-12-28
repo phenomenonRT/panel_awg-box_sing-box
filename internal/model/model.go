@@ -43,6 +43,8 @@ type Settings struct {
 	Download Download `json:"download"`
 	Recovery Recovery `json:"recovery"` // автовосстановление ядра и системного VPN
 	Monitor  Monitor  `json:"monitor"`  // наблюдение за узлами: статистика и проверка передачи данных
+	// ConnLimit — ограничение числа соединений с сервером.
+	ConnLimit ConnLimit `json:"conn_limit"`
 
 	// Произвольные добавки к итоговому конфигу (глубокое слияние).
 	// Позволяют использовать любую возможность ядра, для которой нет полей в UI.
@@ -822,6 +824,9 @@ func (s *Settings) Validate() []Issue {
 		}
 		_, ok := names[n]
 		return ok
+	}
+	if c := s.ConnLimit; c.Max < 0 || c.Max > 4 || c.Checks < 0 || c.Checks > DefaultParallelChecks {
+		add("error", "соединения с серверами: ограничение и число одновременных проверок — от 1 до 4")
 	}
 	for _, g := range s.Groups {
 		if len(g.Members) == 0 {

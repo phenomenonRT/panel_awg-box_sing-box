@@ -1,4 +1,4 @@
-import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, dur, sel, chk, toast, confirmBox } from '../ui.js';
+import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, dur, sel, chk, why, toast, confirmBox } from '../ui.js';
 import { get } from '../api.js';
 import { delayClass } from '../awgstatus.js';
 import * as st from '../state.js';
@@ -18,6 +18,7 @@ export default async function (root) {
   const folded = loadFold();
   const setFold = (name, on) => { if (on) folded.add(name); else folded.delete(name); saveFold(folded); draw(); };
   const more = h('div', { class: 'row', style: 'margin:12px 0' });
+  const limit = h('div');
   const enabledNodes = () => s.nodes.filter((n) => !n.disabled).map((n) => n.name);
   const taken = (except) => new Set([...s.nodes.map((n) => n.name), ...s.groups.map((g) => g.name), 'direct', 'block'].filter((x) => x !== except));
 
@@ -74,6 +75,46 @@ export default async function (root) {
     clear(more).append(s.groups.length ? h('button', { class: 'btn', onclick: () => {
       s.groups.push(newGroup(st.uniqueName('Группа', taken()), 'fallback', enabledNodes())); st.touch(); draw();
     } }, '+ Ещё одна группа') : null);
+    drawLimit();
+  }
+
+  // ---- ограничение соединений с сервером ----
+  // Как узел поддаётся ограничению (то же деление, что в генераторе конфига).
+  function limitKind(n) {
+    if (['hysteria', 'hysteria2', 'tuic', 'wireguard', 'awg'].includes(n.type) || ['grpc', 'h2', 'quic'].includes(n.network)) return 'one';
+    const proxy = ['vless', 'vmess', 'trojan'].includes(n.type);
+    if (proxy && n.network === 'xhttp') return 'xhttp';
+    if ((proxy || n.type === 'shadowsocks') && !n.flow && ['', undefined, 'tcp', 'raw', 'ws', 'httpupgrade'].includes(n.network)) return 'mux';
+    return 'no';
+  }
+  function intSel(obj, key, opts) {
+    return h('select', { onchange: (e) => { obj[key] = Number(e.target.value); st.touch(); drawLimit(); } },
+      opts.map(([v, t]) => h('option', { value: String(v), selected: v === (obj[key] || 0) }, t)));
+  }
+  function drawLimit() {
+    const c = s.conn_limit || (s.conn_limit = {});
+    const nodes = s.nodes.filter((n) => !n.disabled);
+    const of = (k) => nodes.filter((n) => limitKind(n) === k);
+    const toggle = (name, on) => { c.mux_nodes = (c.mux_nodes || []).filter((x) => x !== name).concat(on ? [name] : []); st.touch(); };
+    const names = (list) => list.map((n) => n.name).join(', ');
+    const mux = of('mux');
+    clear(limit).append(s.nodes.length ? h('div', { class: 'card' },
+      h('h3', 'Соединения с серверами'),
+      why('Зачем это нужно',
+        h('p', null, 'Обычно каждое соединение приложения открывает своё соединение с сервером, и их бывают десятки. Есть наблюдения, что пачки соединений с одним адресом помогают фильтрам провайдера находить VPN. Ограничение пускает весь трафик через заданное число соединений.'),
+        h('p', null, 'Цена: при потерях в сети и больших загрузках скорость может стать ниже. После изменения примените настройки.')),
+      fgrid(
+        field('Соединений с одним сервером, не больше', intSel(c, 'max', [[0, 'Не ограничивать'], [1, '1'], [2, '2'], [3, '3'], [4, '4']])),
+        field('Узлов проверять одновременно', intSel(c, 'checks', [[0, '4 (как обычно)'], [1, '1'], [2, '2'], [3, '3']]), 'Когда узлов много, панель проверяет их пачками. Меньшее число даёт меньше одновременных соединений, но проверка идёт дольше.')),
+      c.max ? h('div', null,
+        of('xhttp').length ? h('p', { class: 'small' }, h('b', 'Ограничится сразу (XHTTP): '), names(of('xhttp'))) : null,
+        of('one').length ? h('p', { class: 'small' }, h('b', 'Уже переиспользуют соединение, менять нечего: '), names(of('one'))) : null,
+        of('no').length ? h('p', { class: 'small' }, h('b', 'Ограничить нельзя (XTLS Vision или протокол без поддержки): '), names(of('no'))) : null,
+        mux.length ? h('div', null,
+          h('p', { class: 'small' }, h('b', 'Нужна поддержка на сервере. '), 'Отметьте узел, только если на его сервере включено мультиплексирование sing-box. Без этого узел перестанет работать. Серверы на Xray его не поддерживают.'),
+          h('details', { class: 'gset', open: mux.length <= 8 || (c.mux_nodes || []).length > 0 }, h('summary', 'Узлы (' + mux.length + ')'), mux.map((n) => h('label', { class: 'check' },
+            h('input', { type: 'checkbox', checked: (c.mux_nodes || []).includes(n.name), onchange: (e) => toggle(n.name, e.target.checked) }),
+            h('span', n.name, ' ', h('span', { class: 'small mute' }, n.type)))))) : null) : null) : null);
   }
 
   // Проверка задержки узлов группы: по одному запросу к ядру на узел, шесть одновременно.
@@ -253,7 +294,7 @@ export default async function (root) {
   }
 
   apd(root, pageHead('Группы', 'Группа выбирает, через какой из узлов пойдёт трафик. Обычно хватает одной.'),
-    top, list, more);
+    top, list, more, limit);
   draw();
   loadDead();
 }
