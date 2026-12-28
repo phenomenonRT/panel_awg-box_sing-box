@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	directCacheFor = time.Minute   // одного прямого замера хватает на несколько узлов подряд
-	protoHintEvery = 6 * time.Hour // не чаще про один протокол
-	notifyEvery    = time.Hour     // не чаще про одну группу
+	directCacheFor = time.Minute     // одного прямого замера хватает на несколько узлов подряд
+	protoHintEvery = 6 * time.Hour   // не чаще про один протокол
+	notifyEvery    = time.Hour       // не чаще про одну группу
+	notifyRetry    = 5 * time.Minute // повтор, если сообщение не ушло
 )
 
 // telegramAPI — адрес Bot API (в тестах подменяется).
@@ -161,6 +162,10 @@ func (s *Supervisor) notifyDown(set *model.Settings, group string) {
 	text := "corepanel: в группе «" + group + "» не осталось рабочих узлов"
 	go func() {
 		if !sendTelegram(m.TGToken, m.TGChat, text, append(proxies, "")) {
+			// не ушло (нет связи или Telegram недоступен) — не ждать час, повторить раньше
+			s.extra.mu.Lock()
+			s.extra.notified[group] = time.Now().Add(notifyRetry - notifyEvery)
+			s.extra.mu.Unlock()
 			s.Logs.Add("[panel] не удалось отправить уведомление в Telegram — проверьте токен, ID чата и доступ к api.telegram.org")
 		}
 	}()
