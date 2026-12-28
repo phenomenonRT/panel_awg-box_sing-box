@@ -109,3 +109,25 @@ func TestProtoHintAndTelegram(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+func TestTelegramRetriesAfterFailure(t *testing.T) {
+	tg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	t.Cleanup(tg.Close)
+	old := telegramAPI
+	telegramAPI = tg.URL
+	t.Cleanup(func() { telegramAPI = old })
+	set := model.Default()
+	set.Monitor.Telegram, set.Monitor.TGToken, set.Monitor.TGChat = true, "1:abc", "42"
+	s := &Supervisor{Stats: stats.New(), Logs: NewLogBuffer(20)}
+	s.notifyDown(set, "G")
+	for range 100 {
+		time.Sleep(50 * time.Millisecond)
+		s.extra.mu.Lock()
+		left := notifyEvery - time.Since(s.extra.notified["G"])
+		s.extra.mu.Unlock()
+		if left <= notifyRetry {
+			return
+		}
+	}
+	t.Fatal("после неудачи повтор должен быть раньше чем через час")
+}
