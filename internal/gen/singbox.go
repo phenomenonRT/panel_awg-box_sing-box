@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -693,8 +694,37 @@ func sbNode(s *model.Settings, p *plan, n model.Node) *O {
 		p.skip(n.Name)
 		return nil
 	}
+	sbLimit(o, s, n)
 	sbDial(o, s, n)
 	return o
+}
+
+// sbLimit ограничивает число соединений с сервером там, где ядро это умеет.
+func sbLimit(o *O, s *model.Settings, n model.Node) {
+	c, limit := s.ConnLimit, s.ConnLimit.Limit()
+	if limit < 1 {
+		return
+	}
+	if n.Network == "xhttp" && (n.Type == "vless" || n.Type == "vmess" || n.Type == "trojan") {
+		// настройка самого транспорта, поддержка на сервере не нужна
+		t := sbTransport(n)
+		xmux := map[string]any{}
+		var extra struct {
+			Xmux map[string]any `json:"xmux"`
+		}
+		if json.Unmarshal(n.XHTTPExtra, &extra) == nil {
+			for k, v := range extra.Xmux {
+				xmux[k] = v
+			}
+		}
+		delete(xmux, "max_concurrency") // вместе с max_connections задать нельзя
+		xmux["max_connections"] = limit
+		o.Set("transport", t.Set("xmux", xmux))
+		return
+	}
+	if n.Muxable() && slices.Contains(c.MuxNodes, n.Name) {
+		o.Set("multiplex", NewO().Set("enabled", true).Set("protocol", "h2mux").Set("max_connections", limit))
+	}
 }
 
 func sbWireGuard(s *model.Settings, n model.Node) *O {

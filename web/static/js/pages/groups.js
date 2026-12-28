@@ -1,4 +1,4 @@
-import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, dur, sel, chk, toast, confirmBox } from '../ui.js';
+import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, dur, sel, chk, why, toast, confirmBox } from '../ui.js';
 import { get } from '../api.js';
 import { delayClass } from '../awgstatus.js';
 import * as st from '../state.js';
@@ -18,6 +18,7 @@ export default async function (root) {
   const folded = loadFold();
   const setFold = (name, on) => { if (on) folded.add(name); else folded.delete(name); saveFold(folded); draw(); };
   const more = h('div', { class: 'row', style: 'margin:12px 0' });
+  const limit = h('div');
   const enabledNodes = () => s.nodes.filter((n) => !n.disabled).map((n) => n.name);
   const taken = (except) => new Set([...s.nodes.map((n) => n.name), ...s.groups.map((g) => g.name), 'direct', 'block'].filter((x) => x !== except));
 
@@ -74,6 +75,46 @@ export default async function (root) {
     clear(more).append(s.groups.length ? h('button', { class: 'btn', onclick: () => {
       s.groups.push(newGroup(st.uniqueName('Группа', taken()), 'fallback', enabledNodes())); st.touch(); draw();
     } }, '+ Ещё одна группа') : null);
+    drawLimit();
+  }
+
+  // ---- ограничение соединений с сервером ----
+  // Как узел поддаётся ограничению (то же деление, что в генераторе конфига).
+  function limitKind(n) {
+    if (['hysteria', 'hysteria2', 'tuic', 'wireguard', 'awg'].includes(n.type) || ['grpc', 'h2', 'quic'].includes(n.network)) return 'one';
+    const proxy = ['vless', 'vmess', 'trojan'].includes(n.type);
+    if (proxy && n.network === 'xhttp') return 'xhttp';
+    if ((proxy || n.type === 'shadowsocks') && !n.flow && ['', undefined, 'tcp', 'raw', 'ws', 'httpupgrade'].includes(n.network)) return 'mux';
+    return 'no';
+  }
+  function intSel(obj, key, opts) {
+    return h('select', { onchange: (e) => { obj[key] = Number(e.target.value); st.touch(); drawLimit(); } },
+      opts.map(([v, t]) => h('option', { value: String(v), selected: v === (key === 'max' && obj[key] === 3 ? 0 : obj[key] || 0) }, t)));
+  }
+  function drawLimit() {
+    const c = s.conn_limit || (s.conn_limit = {});
+    const nodes = s.nodes.filter((n) => !n.disabled);
+    const of = (k) => nodes.filter((n) => limitKind(n) === k);
+    const toggle = (name, on) => { c.mux_nodes = (c.mux_nodes || []).filter((x) => x !== name).concat(on ? [name] : []); st.touch(); };
+    const names = (list) => list.map((n) => n.name).join(', ');
+    const mux = of('mux');
+    clear(limit).append(s.nodes.length ? h('div', { class: 'card' },
+      h('h3', 'Соединения с серверами'),
+      why('Зачем это нужно',
+        h('p', null, 'Обычно каждое соединение приложения открывает своё соединение с сервером, и их бывают десятки. Есть наблюдения, что пачки соединений с одним адресом помогают фильтрам провайдера находить VPN. Ограничение пускает весь трафик через заданное число соединений. По умолчанию их 3; сразу это действует только на узлы XHTTP.'),
+        h('p', null, 'Цена: при потерях в сети и больших загрузках скорость может стать ниже. После изменения примените настройки.')),
+      fgrid(
+        field('Соединений с одним сервером, не больше', intSel(c, 'max', [[-1, 'Не ограничивать'], [1, '1'], [2, '2'], [0, '3 (по умолчанию)'], [4, '4']])),
+        field('Узлов проверять одновременно', intSel(c, 'checks', [[0, '4 (как обычно)'], [1, '1'], [2, '2'], [3, '3']]), 'Когда узлов много, панель проверяет их пачками. Меньшее число даёт меньше одновременных соединений, но проверка идёт дольше.')),
+      c.max !== -1 ? h('div', null,
+        of('xhttp').length ? h('p', { class: 'small' }, h('b', 'Ограничится сразу (XHTTP): '), names(of('xhttp'))) : null,
+        of('one').length ? h('p', { class: 'small' }, h('b', 'Уже переиспользуют соединение, менять нечего: '), names(of('one'))) : null,
+        of('no').length ? h('p', { class: 'small' }, h('b', 'Ограничить нельзя (XTLS Vision или протокол без поддержки): '), names(of('no'))) : null,
+        mux.length ? h('div', null,
+          h('p', { class: 'small' }, h('b', 'Нужна поддержка на сервере. '), 'Отметьте узел, только если на его сервере включено мультиплексирование sing-box. Без этого узел перестанет работать. Серверы на Xray его не поддерживают.'),
+          h('details', { class: 'gset', open: mux.length <= 8 || (c.mux_nodes || []).length > 0 }, h('summary', 'Узлы (' + mux.length + ')'), mux.map((n) => h('label', { class: 'check' },
+            h('input', { type: 'checkbox', checked: (c.mux_nodes || []).includes(n.name), onchange: (e) => toggle(n.name, e.target.checked) }),
+            h('span', n.name, ' ', h('span', { class: 'small mute' }, n.type)))))) : null) : null) : null);
   }
 
   // Проверка задержки узлов группы: по одному запросу к ядру на узел, шесть одновременно.
@@ -228,6 +269,12 @@ export default async function (root) {
       h('p', { class: 'small mute', style: 'margin:0 0 8px' }, (MODES[g.type] || {}).hint || ''),
       sub ? h('p', { class: 'small mute', style: 'margin:0 0 8px;overflow-wrap:anywhere' }, 'Источник: ', h('span', { class: 'mono' }, subHost(sub)), '. Чтобы убрать узел из подписки, отключите его на странице «Узлы» или настройте «Фильтр…» подписки.') : null,
       automatic ? testRow(g) : null,
+      byPanel(g.type) ? fgrid(
+        field('За кем следить', sel(g, 'watch', [['', 'За всеми узлами группы'], ['reserve', 'Текущий и запасные'], ['current', 'Только текущий']], { onchange: () => { st.touch(); draw(); } }),
+          'Трафик всегда идёт через один узел. «За всеми» — панель ещё и обходит остальные по расписанию. «Текущий и запасные» — кроме текущего проверяются только запасные, при сбое переход сразу на них. «Только текущий» — остальные проверяются, лишь когда текущий сломался.'),
+        g.watch === 'reserve' ? field('Сколько запасных', num(g, 'spares', { min: 0, max: 3 }), 'От 1 до 3; 0 — один.') : null,
+        g.watch === 'reserve' ? field('Проверять запасные раз в, мин', num(g, 'spare_minutes', { min: 0, max: 1440 }), '0 — раз в 10 минут.') : null,
+        field('Неудач подряд до переключения', num(g, 'fails', { min: 0, max: 5 }), 'От 1 до 5; 0 — две. Меньше — быстрее переключение, но чаще ложное.')) : null,
       g.members.length ? wrapList(sub && g.members.length > 8, g.members.length, h('ol', { class: 'members' }, membersView(g.members, memberRow)))
         : h('p', { class: 'small', style: 'color:var(--err)' }, 'Группа пуста — добавьте узлы ниже.'),
       unknown.length ? note('err', 'Нет такого узла или группы: ' + unknown.join(', ')) : null,
@@ -240,14 +287,14 @@ export default async function (root) {
       automatic ? h('details', { class: 'gset' }, h('summary', 'Параметры проверки'),
         fgrid(
           field('Чем проверять узел', probePick(g, draw), 'Ядро делает запрос по этому адресу через каждый узел и меряет время ответа. Обычный ping (ICMP) ядро не умеет, поэтому используется HTTP(S). Адреса «по IP» работают, даже если DNS не отвечает. Нужен ответ без редиректов, лучше всего подходят адреса generate_204.'),
-          field('Интервал проверки', dur(g, 'interval', [['сек', 1], ['мин', 60], ['ч', 3600]], { min: 10 }), byPanel(g.type) ? 'Как часто проверять текущий узел. Переключение происходит после двух неудачных проверок подряд.' : 'Как часто проверять узлы. При обрыве реального соединения ядро переключается сразу, не дожидаясь проверки.'),
+          field('Интервал проверки', dur(g, 'interval', [['сек', 1], ['мин', 60], ['ч', 3600]], { min: 10 }), byPanel(g.type) ? 'Как часто проверять текущий узел. Переключение происходит после нескольких неудачных проверок подряд.' : 'Как часто проверять узлы. При обрыве реального соединения ядро переключается сразу, не дожидаясь проверки.'),
           field('Таймаут проверки', dur(g, 'timeout', [['сек', 1000]], { min: 1000, max: 30000 }), 'Сколько ждать ответа при проверке задержки кнопкой «Проверить задержку» на обзоре. 0 — 10 с, максимум 30 с (больше ядро не принимает). Это настройка панели: фоновая проверка ядра (интервал выше) ждёт 15 с, и поменять это в ядре нельзя.'),
           byPanel(g.type) ? null : field('Пауза проверок без трафика', dur(g, 'idle_timeout', [['мин', 60], ['ч', 3600], ['дн', 86400]], { min: 60, max: 604800 }), 'Когда группу не используют дольше этого времени, ядро приостанавливает периодические проверки и возобновляет их при следующей активности.'),
           g.type === 'urltest' || g.type === 'urltest_stable' || g.type === 'loadbalance' ? field('Допуск', dur(g, 'tolerance', [['мс', 1], ['сек', 1000]], { min: 0, max: 65535 }), 'Не переключаться на более быстрый узел, если выигрыш меньше этого значения. Помогает удерживать соединения на стабильном выходе.') : null)) : null));
   }
 
   apd(root, pageHead('Группы', 'Группа выбирает, через какой из узлов пойдёт трафик. Обычно хватает одной.'),
-    top, list, more);
+    top, list, more, limit);
   draw();
   loadDead();
 }

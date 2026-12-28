@@ -27,17 +27,21 @@ type rig struct {
 	sup    *Supervisor
 	st     *failoverState
 	g      model.Group
+	pings  map[string]int // сколько раз спрашивали задержку
 	probes map[string]int // сколько раз скачивали через узел
 }
 
 func newRig(t *testing.T, typ string, dataCheck bool) *rig {
 	t.Helper()
 	r := &rig{t: t, now: "a", delays: map[string]int{"a": 50, "b": 20, "c": 90, "direct": 1},
-		data: map[string]string{"a": "ok", "b": "ok", "c": "ok"}, probes: map[string]int{}}
+		data: map[string]string{"a": "ok", "b": "ok", "c": "ok"}, probes: map[string]int{}, pings: map[string]int{}}
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		name, isDelay := strings.CutSuffix(strings.TrimPrefix(req.URL.Path, "/proxies/"), "/delay")
+		if isDelay {
+			r.pings[name]++
+		}
 		switch {
 		case isDelay && r.delays[name] > 0:
 			fmt.Fprintf(w, `{"delay":%d}`, r.delays[name])

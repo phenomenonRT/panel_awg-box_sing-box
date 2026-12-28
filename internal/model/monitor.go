@@ -137,6 +137,29 @@ func (s *Settings) SweepTargets() []string {
 	return out
 }
 
+// ScheduledTargets — кого проверять обходом по расписанию. Узлы групп, которые следят не за всеми, не
+// трогаются, если их не держит другая группа с проверкой всех (выбор вручную такой не считается).
+func (s *Settings) ScheduledTargets() []string {
+	narrow, wide := map[string]bool{}, map[string]bool{}
+	for _, g := range s.Groups {
+		for _, m := range g.Members {
+			switch {
+			case g.Narrow():
+				narrow[m] = true
+			case g.Type != "selector":
+				wide[m] = true
+			}
+		}
+	}
+	var out []string
+	for _, n := range s.SweepTargets() {
+		if !narrow[n] || wide[n] {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // PortBase — первый порт проверки.
 func (m Monitor) PortBase() int {
 	if m.ProbePort <= 0 {
