@@ -55,7 +55,7 @@ func (s *Supervisor) watchSweep(done <-chan struct{}) {
 
 // sweepOnce обходит узлы один раз и возвращает число не ответивших; -1, если обход не состоялся.
 func (s *Supervisor) sweepOnce(ctx context.Context, set *model.Settings) int {
-	targets := set.SweepTargets()
+	targets := set.ScheduledTargets()
 	if len(targets) == 0 {
 		return -1
 	}

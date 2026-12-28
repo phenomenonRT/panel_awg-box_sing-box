@@ -272,6 +272,25 @@ type Group struct {
 	// Timeout — сколько ждать ответа при проверке задержки из панели, мс (0 = 10 с).
 	// В конфиг ядра не попадает: у urltest такого параметра нет, фоновая проверка ядра ждёт 15 с.
 	Timeout int `json:"timeout,omitempty"`
+	// Настройки слежения групп «быстрый до сбоя»; в конфиг ядра не попадают.
+	Watch        string `json:"watch,omitempty"`         // за кем следить: "" — за всеми, reserve — текущий и запасные, current — только текущий
+	Spares       int    `json:"spares,omitempty"`        // сколько запасных держать (0 = 1)
+	SpareMinutes int    `json:"spare_minutes,omitempty"` // как часто проверять запасные (0 = 10)
+	Fails        int    `json:"fails,omitempty"`         // неудачных проверок подряд до переключения (0 = 2)
+}
+
+// Значения Group.Watch.
+const (
+	WatchReserve = "reserve"
+	WatchCurrent = "current"
+)
+
+// Panel — узел в группе выбирает панель, а не ядро.
+func (g Group) Panel() bool { return g.Type == "failover" || g.Type == "failover_reserve" }
+
+// Narrow — группа следит не за всеми своими узлами.
+func (g Group) Narrow() bool {
+	return g.Panel() && (g.Watch == WatchReserve || g.Watch == WatchCurrent)
 }
 
 // Subscription — сохранённая URL-подписка и имена узлов, загруженных из неё.
@@ -813,6 +832,20 @@ func (s *Settings) Validate() []Issue {
 		}
 		if g.Timeout != 0 && (g.Timeout < DelayTimeoutMin || g.Timeout > DelayTimeoutMax) {
 			add("error", "группа «%s»: таймаут проверки должен быть от %d до %d с", g.Name, DelayTimeoutMin/1000, DelayTimeoutMax/1000)
+		}
+		if g.Panel() {
+			if g.Watch != "" && g.Watch != WatchReserve && g.Watch != WatchCurrent {
+				add("error", "группа «%s»: неизвестный способ слежения «%s»", g.Name, g.Watch)
+			}
+			if g.Spares < 0 || g.Spares > 3 {
+				add("error", "группа «%s»: запасных узлов может быть от 1 до 3", g.Name)
+			}
+			if g.SpareMinutes < 0 || g.SpareMinutes > 1440 {
+				add("error", "группа «%s»: запасные проверяются раз в 1–1440 минут", g.Name)
+			}
+			if g.Fails < 0 || g.Fails > 5 {
+				add("error", "группа «%s»: неудачных проверок до переключения может быть от 1 до 5", g.Name)
+			}
 		}
 		defaultExists := g.Type != "selector" || g.Default == ""
 		for _, m := range g.Members {

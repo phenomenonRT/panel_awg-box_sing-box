@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -46,6 +47,8 @@ type failoverState struct {
 	kicked    string    // текущий узел, из-за отметки «данные не идут» которого проверка уже внеочередная
 	noted     time.Time // когда в последний раз писали, что адрес проверки, похоже, недоступен
 	hourSeen  int64     // час, в начале которого уже перепроверен «плохой в это время» узел
+	spares    []string  // запасные узлы (Watch = reserve)
+	spareAt   time.Time // когда их в последний раз проверяли
 }
 
 func (s *Supervisor) watchFailover(done <-chan struct{}) {
@@ -127,7 +130,11 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		default:
 			// одна потерянная проверка — ещё не сбой
 			ok, delay := false, 0
-			for range 2 {
+			fails := g.Fails
+			if fails < 1 {
+				fails = 2
+			}
+			for range fails {
 				if d, err := clashDelay(ctx, set, group.Now, testURL, timeout); err == nil {
 					ok, delay = true, d
 					break
@@ -148,6 +155,9 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 			delete(st.reserve, group.Now)
 			st.allDown = false
 			s.Stats.SetGroup(g.Name, g.Type, group.Now, reserveNames(g, st))
+			if g.Watch == model.WatchReserve {
+				s.keepSpares(ctx, set, g, st, group.All, group.Now, testURL, timeout)
+			}
 			return interval
 		}
 		if why == stats.WhyDown && g.Type == "failover_reserve" && ctx.Err() == nil {
@@ -187,7 +197,21 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 			return vFail
 		}
 	}
-	p := pickMember(ctx, set, group.All, group.Now, skip, testURL, timeout, verify, s.Stats.Check)
+	var p pick
+	// сначала запасные: если кто-то из них годится, остальные узлы не трогаем
+	if g.Watch == model.WatchReserve && why != "" {
+		if spares := usable(st.spares, group.All, group.Now, skip); len(spares) > 0 {
+			p = pickMember(ctx, set, spares, group.Now, skip, testURL, timeout, verify, s.Stats.Check)
+			for _, n := range p.rejected {
+				s.markNoData(set, n, errs[n])
+				skip[n] = true
+			}
+		}
+	}
+	// запасных нет или ни один не годится — проверяем всех
+	if p.name == "" || p.inconclusive || slices.Contains(p.rejected, p.name) {
+		p = pickMember(ctx, set, group.All, group.Now, skip, testURL, timeout, verify, s.Stats.Check)
+	}
 	if ctx.Err() != nil {
 		return interval
 	}
@@ -239,6 +263,66 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 	st.picked, st.allDown = true, false
 	s.Stats.SetGroup(g.Name, g.Type, p.name, reserveNames(g, st))
 	return interval
+}
+
+// usable — запасные, которые всё ещё в группе, не текущий узел и без отметок.
+func usable(spares, members []string, now string, skip map[string]bool) []string {
+	var out []string
+	for _, n := range spares {
+		if n != now && !skip[n] && slices.Contains(members, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// keepSpares держит наготове нужное число рабочих запасных узлов. Кандидаты проверяются по одному и только
+// пока мест не хватает, чтобы не стучаться ко всем серверам сразу.
+func (s *Supervisor) keepSpares(ctx context.Context, set *model.Settings, g model.Group, st *failoverState, members []string, now, testURL string, timeout int) {
+	every := time.Duration(g.SpareMinutes) * time.Minute
+	if every <= 0 {
+		every = 10 * time.Minute
+	}
+	want := max(g.Spares, 1)
+	skip := map[string]bool{}
+	for _, n := range s.Stats.Suspects() {
+		skip[n] = true
+	}
+	for n := range st.reserve {
+		skip[n] = true
+	}
+	old := usable(st.spares, members, now, skip)
+	// всё на месте и срок не подошёл — ничего не проверяем
+	if time.Since(st.spareAt) < every && len(old) == len(st.spares) {
+		return
+	}
+	st.spareAt = time.Now()
+	// сначала прежние запасные, потом остальные по кругу после текущего
+	order := append([]string(nil), old...)
+	at := slices.Index(members, now)
+	for i := range members {
+		if n := members[(at+1+i)%len(members)]; n != now && n != "direct" && !skip[n] && !slices.Contains(order, n) {
+			order = append(order, n)
+		}
+	}
+	var spares []string
+	for _, n := range order {
+		if len(spares) >= want || ctx.Err() != nil {
+			break
+		}
+		d, err := clashDelay(ctx, set, n, testURL, timeout)
+		if ctx.Err() != nil {
+			return
+		}
+		s.Stats.Check(n, err == nil, d)
+		if err == nil {
+			spares = append(spares, n)
+		}
+	}
+	if len(spares) > 0 && !slices.Equal(spares, st.spares) {
+		s.Logs.Add(fmt.Sprintf("[panel] группа %s: запасные узлы: %s", g.Name, strings.Join(spares, ", ")))
+	}
+	st.spares = spares
 }
 
 // reserveNames — резерв группы для отчёта.
