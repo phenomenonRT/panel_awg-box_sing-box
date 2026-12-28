@@ -2,6 +2,7 @@ package gen
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"corepanel/internal/model"
@@ -42,7 +43,11 @@ func TestConnLimit(t *testing.T) {
 	if !mux("t") || mux("off") || mux("v") || mux("x") {
 		t.Fatalf("мультиплексирование: %v", out)
 	}
-	s.ConnLimit.Max = 0
+	s.ConnLimit.Max = 0 // по умолчанию — 3
+	if b, _ := json.Marshal(sbNode(s, &plan{}, s.Nodes[0])); !strings.Contains(string(b), `"max_connections":3`) {
+		t.Fatalf("по умолчанию: %s", b)
+	}
+	s.ConnLimit.Max = -1
 	if b, _ := json.Marshal(sbNode(s, &plan{}, s.Nodes[1])); string(b) == out["t"] {
 		t.Fatal("без ограничения мультиплексирования нет")
 	}

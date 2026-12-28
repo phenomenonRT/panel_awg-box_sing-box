@@ -825,7 +825,7 @@ func (s *Settings) Validate() []Issue {
 		_, ok := names[n]
 		return ok
 	}
-	if c := s.ConnLimit; c.Max < 0 || c.Max > 4 || c.Checks < 0 || c.Checks > DefaultParallelChecks {
+	if c := s.ConnLimit; c.Max < -1 || c.Max > 4 || c.Checks < 0 || c.Checks > DefaultParallelChecks {
 		add("error", "соединения с серверами: ограничение и число одновременных проверок — от 1 до 4")
 	}
 	for _, g := range s.Groups {
