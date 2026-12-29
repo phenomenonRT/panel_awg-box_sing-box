@@ -109,6 +109,9 @@ type nodeRec struct {
 	Hours [hours]bucket `json:"hours"`
 	// Bad — для каждого часа суток два последних дня (номер дня), когда узел в этот час был плохим.
 	Bad [hours][2]int64 `json:"bad,omitempty"`
+	// Diag — что выяснила диагностика о неисправном узле; DiagAt — когда.
+	Diag   string    `json:"diag,omitempty"`
+	DiagAt time.Time `json:"diag_at,omitempty"`
 }
 
 type groupRec struct {
@@ -352,6 +355,9 @@ func (s *Stats) SetSuspect(name string, ttl time.Duration, why string) bool {
 	}
 	now := s.Now()
 	fresh := !now.Before(n.SuspectUntil)
+	if fresh {
+		n.Diag, n.DiagAt = "", time.Time{}
+	}
 	n.SuspectUntil = now.Add(ttl)
 	n.SuspectWhy = why
 	if fresh {
@@ -541,6 +547,7 @@ func (s *Stats) Prune(nodeOK, groupOK func(string) bool) {
 // NodeReport — узел в отчёте.
 type NodeReport struct {
 	Name     string `json:"name"`
+	Diag     string `json:"diag,omitempty"`
 	Protocol string `json:"protocol"`
 	Status   string `json:"status"`
 
@@ -675,6 +682,9 @@ func (s *Stats) Report(protocols map[string]string, window string, events int) R
 		nr.DownTotalS = int(total.Seconds())
 		if now.Before(n.SuspectUntil) {
 			nr.Suspect, nr.SuspectUntil, nr.SuspectWhy = true, n.SuspectUntil, n.SuspectWhy
+		}
+		if nr.Suspect || n.Down {
+			nr.Diag = n.Diag
 		}
 		unstable := w.Outages >= unstableOutages || (w.Checks >= unstableMinChecks && float64(w.Fails) >= unstableFailRatio*float64(w.Checks))
 		switch {
@@ -860,4 +870,29 @@ func (s *Stats) Load(path string) error {
 	s.events = snap.Events
 	s.traffic = snap.Traffic
 	return nil
+}
+
+// NeedDiag — неисправные узлы, по которым диагноза нет или он старше maxAge.
+func (s *Stats) NeedDiag(maxAge time.Duration) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.Now()
+	var out []string
+	for name, n := range s.nodes {
+		bad := now.Before(n.SuspectUntil) || (n.Down && now.Sub(n.LastFail) < maxAge)
+		if bad && now.Sub(n.DiagAt) >= maxAge {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// SetDiag запоминает диагноз узла ("" — сейчас всё в порядке или судить нечем).
+func (s *Stats) SetDiag(name, kind string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n := s.nodes[name]; n != nil {
+		n.Diag, n.DiagAt = kind, s.Now()
+	}
 }

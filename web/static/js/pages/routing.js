@@ -196,13 +196,46 @@ export default async function (root) {
         updatePresetSummary();
       } }), p[0]));
   });
-  const presetPicker = h('details', { class: 'rs-picker' }, presetSummary,
+  // Списки Throne — тысячи наборов, поэтому отдельным разделом внизу: с поиском, загружаются при открытии.
+  const selectedThrone = new Map(); // имя → адрес
+  let throne = null;
+  const throneBox = h('div');
+  const throneNote = h('div', { class: 'small mute rs-preset-option' }, 'Загружаю список…');
+  const throneSearch = h('input', { type: 'text', style: 'width:100%;margin:4px 0', placeholder: 'Поиск: youtube, telegram, ru…', 'aria-label': 'Поиск по спискам Throne', oninput: () => drawThrone() });
+  function drawThrone() {
+    if (!throne) return;
+    const q = throneSearch.value.trim().toLowerCase();
+    const found = throne.items.filter((x) => x[0].toLowerCase().includes(q));
+    // отмеченные показываются всегда, чтобы не потерять их при новом поиске
+    const shown = [...throne.items.filter((x) => selectedThrone.has(x[0])), ...found.filter((x) => !selectedThrone.has(x[0])).slice(0, 60)];
+    throneNote.textContent = 'Найдено: ' + found.length + ' из ' + throne.items.length + (found.length > 60 ? '. Уточните поиск, чтобы увидеть остальные.' : '');
+    clear(throneBox).append(...shown.map(([name, base, file]) => h('label', { class: 'check rs-preset-option' },
+      h('input', { type: 'checkbox', checked: selectedThrone.has(name), onchange: (e) => {
+        if (e.target.checked) selectedThrone.set(name, throne.bases[base] + file); else selectedThrone.delete(name);
+        updatePresetSummary();
+      } }), name)));
+  }
+  async function loadThrone() {
+    if (throne) return;
+    try {
+      const res = await fetch('data/srslist.json');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      throne = await res.json();
+      drawThrone();
+    } catch (err) { throneNote.textContent = 'Не удалось загрузить список: ' + (err.message || err); }
+  }
+  presetOptions.push(h('hr', { class: 'rs-preset-divider rs-throne-divider' }),
+    h('div', { class: 'small mute rs-preset-source' }, 'Списки Throne (throneproj/routeprofiles)'),
+    h('div', { class: 'small mute rs-preset-option' }, 'Готовые наборы geosite и geoip, которые использует программа Throne. Отметьте нужные — они добавятся вместе с выбранными выше.'),
+    throneSearch, throneNote, throneBox);
+  const presetPicker = h('details', { class: 'rs-picker', ontoggle: () => { if (presetPicker.open) loadThrone(); } }, presetSummary,
     h('div', { class: 'rs-preset-menu' }, presetOptions));
   const closePicker = (e) => { if (!presetPicker.isConnected) { document.removeEventListener('click', closePicker); return; } if (presetPicker.open && !presetPicker.contains(e.target)) presetPicker.open = false; };
   document.addEventListener('click', closePicker);
   presetPicker.addEventListener('keydown', (e) => { if (e.key === 'Escape' && presetPicker.open) { presetPicker.open = false; presetSummary.focus(); } });
   function updatePresetSummary() {
-    const label = selectedPresets.size ? 'Выбрано шаблонов: ' + selectedPresets.size : 'Выбрать шаблоны';
+    const count = selectedPresets.size + selectedThrone.size;
+    const label = count ? 'Выбрано шаблонов: ' + count : 'Выбрать шаблоны';
     presetSummaryText.textContent = label;
     presetSummary.setAttribute('aria-label', label);
   }
@@ -232,7 +265,7 @@ export default async function (root) {
         h('select', { 'aria-label': 'Куда направить', style: 'width:auto', onchange: (e) => { presetSel.out = e.target.value; } },
           outs().filter((o) => o[0] !== undefined).map(([v, t]) => h('option', { value: v, selected: v === proxyOut() }, t))),
         h('button', { class: 'btn primary', onclick: () => {
-          if (!selectedPresets.size) { toast('Выберите один или несколько шаблонов', 'err'); return; }
+          if (!selectedPresets.size && !selectedThrone.size) { toast('Выберите один или несколько шаблонов', 'err'); return; }
           const out = presetSel.out || proxyOut();
           const addedAt = Date.now();
           let added = 0, skipped = 0;
@@ -245,6 +278,16 @@ export default async function (root) {
             else s.rules.push({ type: 'rule_set', values: [name], outbound: out });
             added++;
           }
+          for (const [name, url] of selectedThrone) {
+            if (s.rule_sets.some((r) => r.name === name)) { skipped++; continue; }
+            s.rule_sets.push({ name, url, format: 'srs', behavior: name.startsWith('geoip') ? 'ipcidr' : 'domain', interval: DEFAULT_RULESET_INTERVAL, added_at: addedAt });
+            const existing = ruleOf(name);
+            if (existing) existing.outbound = out;
+            else s.rules.push({ type: 'rule_set', values: [name], outbound: out });
+            added++;
+          }
+          selectedThrone.clear();
+          drawThrone();
           selectedPresets.clear();
           for (const checkbox of presetPicker.querySelectorAll('input[type=checkbox]')) checkbox.checked = false;
           updatePresetSummary();
