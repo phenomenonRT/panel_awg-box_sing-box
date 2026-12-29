@@ -2302,11 +2302,12 @@
 "После сбоя сначала брать сервер с непохожим адресом": "After a failure try a server with a different address first",
 "Определять, что случилось с неисправным узлом": "Find out what happened to a failing node",
 "Другая подсеть: когда группа «быстрый до сбоя» уходит с узла, она сначала пробует серверы из других подсетей, потому что блокируют часто сразу подсеть. Если там рабочих нет, берётся любой.": "Other subnet: when a \"fastest until failure\" group leaves a node, it first tries servers from other subnets, because whole subnets are often blocked. If none work there, any server is taken.",
-"Диагноз: для неисправного узла панель раз в 30 минут выясняет причину и пишет её в таблице «Узлы» и в колокольчике. Нужна включённая проверка передачи данных. Это вывод по признакам, он может ошибаться.": "Diagnosis: for a failing node the panel finds out the cause every 30 minutes and shows it in the Nodes table and the bell. Requires the data transfer check. It is an inference from symptoms and can be wrong.",
 "[panel] диагноз узла": "[panel] diagnosis of node",
 "адрес сервера не отвечает (блокировка адреса или сервер выключен)": "the server address does not answer (address blocked or server off)",
 "порт открыт, но прокси не отвечает (режут протокол или неверны настройки)": "port is open but the proxy does not answer (protocol blocked or wrong settings)",
 "UDP-узел не отвечает (режут UDP или сервер выключен)": "the UDP node does not answer (UDP blocked or server off)",
 "Диагноз:": "Diagnosis:",
-"Нужна включённая проверка передачи данных.": "Requires the data transfer check to be on."
+"Диагноз делается по признакам и может ошибаться. На настоящем ядре и роутере эта функция не проверялась.": "The diagnosis is inferred from symptoms and can be wrong. This feature has not been tested on a real core or router.",
+"Нужна включённая проверка передачи данных. Диагноз делается по признакам и может ошибаться. На настоящем ядре и роутере эта функция не проверялась.": "Requires the data transfer check to be on. The diagnosis is inferred from symptoms and can be wrong. This feature has not been tested on a real core or router.",
+"Диагноз: для неисправного узла панель раз в 30 минут выясняет причину и пишет её в таблице «Узлы» и в колокольчике. Нужна включённая проверка передачи данных. На настоящем ядре и роутере эта функция не проверялась, вывод по признакам может ошибаться.": "Diagnosis: for a failing node the panel finds out the cause every 30 minutes and shows it in the Nodes table and the bell. Requires the data transfer check. This feature has not been tested on a real core or router; it infers from symptoms and can be wrong."
 }
