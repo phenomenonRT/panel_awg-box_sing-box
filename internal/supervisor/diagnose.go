@@ -77,7 +77,7 @@ func (s *Supervisor) diagnoseRound(ctx context.Context, set *model.Settings) {
 	if set == nil || !set.Monitor.Diagnose || !set.Monitor.DataCheck {
 		return
 	}
-	left := diagPerTick
+	left, direct := diagPerTick, false
 	for _, name := range s.Stats.NeedDiag(diagEvery) {
 		i := slices.IndexFunc(set.Nodes, func(n model.Node) bool { return n.Name == name })
 		if i < 0 || set.Nodes[i].Disabled || set.Nodes[i].Server == "" {
@@ -87,34 +87,40 @@ func (s *Supervisor) diagnoseRound(ctx context.Context, set *model.Settings) {
 			return
 		}
 		left--
+		// сначала без прокси: если плох сам интернет, узел ни при чём
+		if !direct {
+			if !directWorks(ctx, set) {
+				return
+			}
+			direct = true
+		}
 		kind, known := s.diagnose(ctx, set, set.Nodes[i])
 		if ctx.Err() != nil {
 			return
 		}
-		if !known {
-			continue
-		}
+		// и когда судить нечем (known=false), откладываем: иначе такие узлы занимали бы очередь каждую минуту
 		s.Stats.SetDiag(name, kind)
-		if kind != "" {
+		if known && kind != "" {
 			s.Logs.Add(fmt.Sprintf("[panel] диагноз узла %s: %s", name, diagText[kind]))
 		}
 	}
 }
 
-// diagnose: known=false — судить нечем (нет связи у самого роутера или ядро не готово).
-func (s *Supervisor) diagnose(ctx context.Context, set *model.Settings, n model.Node) (kind string, known bool) {
-	// сначала без прокси: если плох сам интернет, узел ни при чём
+func directWorks(ctx context.Context, set *model.Settings) bool {
 	c := *set
 	if set.Monitor.DirectURL != "" {
 		c.Monitor.ProbeURL = set.Monitor.DirectURL
 	}
-	if r := dataProbe(ctx, &c, "direct"); r.Skipped || !r.OK {
-		return "", false
-	}
+	r := dataProbe(ctx, &c, "direct")
+	return !r.Skipped && r.OK
+}
+
+// diagnose: known=false — судить нечем.
+func (s *Supervisor) diagnose(ctx context.Context, set *model.Settings, n model.Node) (kind string, known bool) {
 	if _, err := clashDelay(ctx, set, n.Name, interfaceRecoveryProbeURL, model.DelayTimeoutDefault); err == nil {
 		r := dataProbe(ctx, set, n.Name)
 		switch {
-		case r.Skipped:
+		case r.Skipped, r.Status != 0: // ответил ошибкой сам сервер проверки — это не про заморозку
 			return "", false
 		case r.OK:
 			return "", true

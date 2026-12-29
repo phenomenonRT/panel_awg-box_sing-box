@@ -32,6 +32,7 @@ var probeAddr = func(port int) string { return net.JoinHostPort("127.0.0.1", str
 type probeResult struct {
 	stats.ProbeResult
 	Skipped bool // проверочный вход не слушает: ядро остановлено или настройки не применены
+	Status  int  // HTTP-код, если сервер проверки ответил не 200
 }
 
 // dataProbe скачивает файл через узел node.
@@ -91,7 +92,7 @@ func fetchVia(ctx context.Context, proxy, target string, want int, sized bool) p
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return probeResult{ProbeResult: stats.ProbeResult{Err: fmt.Sprintf("сервер проверки ответил HTTP %d", resp.StatusCode)}}
+		return probeResult{Status: resp.StatusCode, ProbeResult: stats.ProbeResult{Err: fmt.Sprintf("сервер проверки ответил HTTP %d", resp.StatusCode)}}
 	}
 	need := want
 	if !sized && resp.ContentLength > 0 && int(resp.ContentLength) < need {

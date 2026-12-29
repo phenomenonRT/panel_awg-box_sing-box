@@ -46,6 +46,8 @@ type failoverState struct {
 	hourSeen  int64     // час, в начале которого уже перепроверен «плохой в это время» узел
 	spares    []string  // запасные узлы (Watch = reserve)
 	spareAt   time.Time // когда их в последний раз проверяли
+	spareFrom string    // на каком кандидате остановился поиск запасных
+	spareSeen int       // сколько кандидатов уже перебрано за этот круг
 }
 
 func (s *Supervisor) watchFailover(done <-chan struct{}) {
@@ -150,7 +152,7 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		}
 		if why == "" {
 			delete(st.reserve, group.Now)
-			st.allDown = false
+			st.allDown, st.kicked = false, ""
 			s.Stats.SetGroup(g.Name, g.Type, group.Now, reserveNames(g, st))
 			if g.Watch == model.WatchReserve {
 				s.keepSpares(ctx, set, g, st, group.All, group.Now, testURL, timeout)
@@ -212,6 +214,7 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		narrow = append(narrow, pool)
 	}
 	found := false
+	var rejected []string // отвергнутые в узком круге: отметки ставим, только если виноват не адрес проверки
 	for _, list := range narrow {
 		p = pickMember(ctx, set, list, group.Now, skip, testURL, timeout, verify, s.Stats.Check)
 		if p.name != "" && p.name != "direct" && !p.inconclusive && !slices.Contains(p.rejected, p.name) {
@@ -219,7 +222,7 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 			break
 		}
 		for _, n := range p.rejected {
-			s.markNoData(set, n, errs[n])
+			rejected = append(rejected, n)
 			skip[n] = true
 		}
 	}
@@ -233,8 +236,10 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		st.noted = time.Now()
 		s.Logs.Add(fmt.Sprintf("[panel] группа %s: проверка передачи данных не прошла ни у одного узла — похоже, недоступен адрес проверки; узел выбран по пингу", g.Name))
 	}
-	for _, n := range p.rejected {
-		s.markNoData(set, n, errs[n])
+	if !p.inconclusive {
+		for _, n := range append(rejected, p.rejected...) {
+			s.markNoData(set, n, errs[n])
+		}
 	}
 	if p.name == "" {
 		if !st.allDown {
@@ -290,6 +295,10 @@ func usable(spares, members []string, now string, skip map[string]bool) []string
 	return out
 }
 
+// spareTries — сколько кандидатов в запасные проверять за один заход: пока идёт перебор, за текущим узлом
+// никто не следит, а пачка соединений ко многим серверам заметна.
+const spareTries = 4
+
 // keepSpares держит наготове нужное число рабочих запасных узлов. Кандидаты проверяются по одному и только
 // пока мест не хватает, чтобы не стучаться ко всем серверам сразу.
 func (s *Supervisor) keepSpares(ctx context.Context, set *model.Settings, g model.Group, st *failoverState, members []string, now, testURL string, timeout int) {
@@ -305,33 +314,67 @@ func (s *Supervisor) keepSpares(ctx context.Context, set *model.Settings, g mode
 	for n := range st.reserve {
 		skip[n] = true
 	}
+	if set.Monitor.HourMemory {
+		for _, n := range s.Stats.BadThisHour() {
+			skip[n] = true
+		}
+	}
 	old := usable(st.spares, members, now, skip)
 	// всё на месте и срок не подошёл — ничего не проверяем
 	if time.Since(st.spareAt) < every && len(old) == len(st.spares) {
 		return
 	}
 	st.spareAt = time.Now()
-	// сначала прежние запасные, потом остальные по кругу после текущего
-	order := append([]string(nil), old...)
-	at := slices.Index(members, now)
+	// сначала прежние запасные, потом остальные по кругу — после того, на ком остановились в прошлый раз
+	at := slices.Index(members, st.spareFrom)
+	if at < 0 {
+		at = slices.Index(members, now)
+	}
+	var rest []string
 	for i := range members {
-		if n := members[(at+1+i)%len(members)]; n != now && n != "direct" && !skip[n] && !slices.Contains(order, n) {
-			order = append(order, n)
+		if n := members[(at+1+i)%len(members)]; n != now && n != "direct" && !skip[n] && !slices.Contains(old, n) {
+			rest = append(rest, n)
+		}
+	}
+	if set.Monitor.AvoidSubnet { // запасной из той же подсети при сбое всё равно не будет взят первым
+		if other := otherSubnet(ctx, set, rest, now); other != nil {
+			for _, n := range rest {
+				if !slices.Contains(other, n) {
+					other = append(other, n)
+				}
+			}
+			rest = other
 		}
 	}
 	var spares []string
-	for _, n := range order {
+	tries, seen, cut := 0, 0, false
+	for i, n := range append(append([]string(nil), old...), rest...) {
 		if len(spares) >= want || ctx.Err() != nil {
 			break
 		}
+		if tries == spareTries {
+			cut = true
+			break
+		}
+		tries++
 		d, err := clashDelay(ctx, set, n, testURL, timeout)
 		if ctx.Err() != nil {
 			return
 		}
 		s.Stats.Check(n, err == nil, d)
+		if i >= len(old) {
+			seen++
+			st.spareFrom = n
+		}
 		if err == nil {
 			spares = append(spares, n)
 		}
+	}
+	st.spareSeen += seen
+	if cut && st.spareSeen < len(rest) {
+		st.spareAt = time.Time{} // не добрали: продолжим на следующем шаге, не дожидаясь срока
+	} else {
+		st.spareFrom, st.spareSeen = "", 0
 	}
 	if len(spares) > 0 && !slices.Equal(spares, st.spares) {
 		s.Logs.Add(fmt.Sprintf("[panel] группа %s: запасные узлы: %s", g.Name, strings.Join(spares, ", ")))
