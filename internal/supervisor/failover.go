@@ -195,18 +195,35 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		}
 	}
 	var p pick
-	// сначала запасные: если кто-то из них годится, остальные узлы не трогаем
-	if g.Watch == model.WatchReserve && why != "" {
-		if spares := usable(st.spares, group.All, group.Now, skip); len(spares) > 0 {
-			p = pickMember(ctx, set, spares, group.Now, skip, testURL, timeout, verify, s.Stats.Check)
-			for _, n := range p.rejected {
-				s.markNoData(set, n, errs[n])
-				skip[n] = true
-			}
+	// Сначала — узкий круг: запасные и/или узлы из других подсетей. Если там никто не годится, смотрим всех.
+	pool := group.All
+	if set.Monitor.AvoidSubnet && why != "" {
+		if other := otherSubnet(ctx, set, group.All, group.Now); other != nil {
+			pool = other
 		}
 	}
-	// запасных нет или ни один не годится — проверяем всех
-	if p.name == "" || p.inconclusive || slices.Contains(p.rejected, p.name) {
+	var narrow [][]string
+	if g.Watch == model.WatchReserve && why != "" {
+		if spares := usable(st.spares, pool, group.Now, skip); len(spares) > 0 {
+			narrow = append(narrow, spares)
+		}
+	}
+	if len(pool) < len(group.All) {
+		narrow = append(narrow, pool)
+	}
+	found := false
+	for _, list := range narrow {
+		p = pickMember(ctx, set, list, group.Now, skip, testURL, timeout, verify, s.Stats.Check)
+		if p.name != "" && p.name != "direct" && !p.inconclusive && !slices.Contains(p.rejected, p.name) {
+			found = true
+			break
+		}
+		for _, n := range p.rejected {
+			s.markNoData(set, n, errs[n])
+			skip[n] = true
+		}
+	}
+	if !found {
 		p = pickMember(ctx, set, group.All, group.Now, skip, testURL, timeout, verify, s.Stats.Check)
 	}
 	if ctx.Err() != nil {

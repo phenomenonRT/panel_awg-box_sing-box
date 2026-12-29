@@ -553,6 +553,7 @@ func (s *Supervisor) startRouteWatchesLocked(set *model.Settings, done <-chan st
 	go s.watchFailover(done)
 	go s.watchMonitor(done)
 	go s.watchSweep(done)
+	go s.watchDiagnose(done)
 }
 
 // watchInterfaceRecovery перезапускает системный VPN через netifd, если интерфейс отсутствует,

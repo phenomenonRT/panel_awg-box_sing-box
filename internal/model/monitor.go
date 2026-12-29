@@ -18,6 +18,9 @@ type Monitor struct {
 	// DataCheck — проверять передачу данных: через каждый узел из групп панель время от времени
 	// скачивает небольшой файл. Это единственный способ найти узел, у которого пинг в порядке, а данные не идут.
 	DataCheck bool `json:"data_check,omitempty"`
+	// AvoidSubnet — после сбоя сначала брать узел из другой подсети. Diagnose — определять, что с узлом.
+	AvoidSubnet bool `json:"avoid_subnet,omitempty"`
+	Diagnose    bool `json:"diagnose,omitempty"`
 	// ProbeURL — откуда скачивать; «{bytes}» заменяется размером. Пусто — стандартный адрес.
 	ProbeURL string `json:"probe_url,omitempty"`
 	// ProbeKB — сколько килобайт скачивать за одну проверку (0 = 256).
@@ -220,7 +223,7 @@ func (s *Settings) ProbeTargets() []string {
 // ProbePort — порт проверки узла; 0, если узел не проверяется.
 func (s *Settings) ProbePort(node string) int {
 	if node == "direct" { // вход для сравнения с прямым соединением — сразу после входов узлов
-		if s.Monitor.DataCheck && s.Monitor.DirectCheck {
+		if s.Monitor.DataCheck && (s.Monitor.DirectCheck || s.Monitor.Diagnose) {
 			return s.Monitor.PortBase() + MaxProbeTargets
 		}
 		return 0
