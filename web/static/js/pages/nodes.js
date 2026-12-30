@@ -3,7 +3,7 @@ import { get, post } from '../api.js';
 import * as st from '../state.js';
 import { loadAwgStates, awgBadge, delayClass } from '../awgstatus.js';
 import { pctRing } from '../rings.js';
-import { pickNodes, applyFilter, coreSupports } from '../importfilter.js';
+import { pickNodes, applyFilter, coreSupports, securityLabel } from '../importfilter.js';
 import { MODES, DEFAULT_PROBE, modeOpts, probePick, newGroup } from '../groupkit.js';
 
 const S = st.S;
@@ -662,7 +662,7 @@ export default async function (root) {
           subGroup(sub) ? h('span', { class: 'badge ok', title: 'Группа с узлами этой подписки; состав обновляется вместе с подпиской' }, 'группа: ' + sub.group) : null,
           parentsOf(sub).length ? h('span', { class: 'badge', title: 'Группа подписки входит в эти группы' }, 'входит в: ' + parentsOf(sub).join(', ')) : null,
           sub.ram ? h('span', { class: 'badge acc', title: 'Узлы этой подписки хранятся только в оперативной памяти и скачиваются при запуске' }, 'в ОЗУ') : null,
-          sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), sub.filter.ports, sub.filter.name, sub.filter.exclude ? 'без: ' + sub.filter.exclude : ''].filter(Boolean).join(' · ') }, 'фильтр') : null),
+          sub.filter ? h('span', { class: 'badge acc', title: [(sub.filter.types || []).join(', '), (sub.filter.networks || []).join(', '), (sub.filter.security || []).map(securityLabel).join(', '), sub.filter.ports, sub.filter.name, sub.filter.exclude ? 'без: ' + sub.filter.exclude : ''].filter(Boolean).join(' · ') }, 'фильтр') : null),
         h('div', { class: 'suburl mono small mute' }, sub.url),
         ramBlock(sub),
         infoBlock(sub)),

@@ -570,3 +570,8 @@ button.lv-lr{cursor:pointer}button.lv-lr:hover,.lv-lr.on{background:var(--accent
 .lvt td:nth-child(3){min-width:180px}
 .lvt td:nth-child(5){min-width:210px}.lvt td:nth-child(5) .badge{white-space:normal;overflow-wrap:anywhere;text-align:left}
 .lvt td:nth-child(2){white-space:nowrap}
+
+/* длинные названия групп и узлов не должны раздвигать страницу на телефоне */
+select{min-width:0;max-width:100%}
+.badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
+.subtitle .badge{white-space:normal;overflow-wrap:anywhere;text-align:left;border-radius:10px}

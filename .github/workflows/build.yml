@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Версия обычного релиза (например 0.1.82). Предварительные сборки — в workflow «Сборка corepanel (dev)»"
-        required: true
-        default: "0.1.97"
+        description: "Версия обычного релиза (например 0.1.82); пусто — определить автоматически. Предварительные — в «Сборка corepanel (dev)»"
+        required: false
+        default: ""
       release:
         description: "Создать GitHub Release с файлами"
         type: boolean
@@ -22,13 +22,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Проверка версии (только обычный релиз)
+      - name: Номер версии (только обычный релиз)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           v="${{ inputs.version }}"
+          if [ -z "$v" ]; then
+            v=$(gh release list --limit 100 --json tagName --jq '.[].tagName' | scripts/nextver.sh)
+          fi
           if ! printf %s "$v" | grep -Eq '^[0-9]+(\.[0-9]+)+$'; then
             echo "Неверная версия «$v»: нужно вида 0.1.82. Предварительные (dev) собирает workflow «Сборка corepanel (dev)»." >&2
             exit 1
           fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "Версия релиза: $v"
 
       - uses: actions/setup-go@v5
         with:
@@ -41,13 +48,13 @@ jobs:
           go test ./...
 
       - name: Сборка бинарников (8 архитектур)
-        run: scripts/build.sh "${{ inputs.version }}"
+        run: scripts/build.sh "$VERSION"
 
       - name: Сборка пакетов .ipk (OpenWrt и Entware)
-        run: scripts/mkipk.sh "${{ inputs.version }}"
+        run: scripts/mkipk.sh "$VERSION"
 
       - name: Сборка пакетов .apk (OpenWrt 25.x)
-        run: python3 -I scripts/mkapk.py "${{ inputs.version }}"
+        run: python3 -I scripts/mkapk.py "$VERSION"
 
       - name: Проверка .apk настоящим apk (Alpine)
         continue-on-error: true
@@ -66,7 +73,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: corepanel-${{ inputs.version }}
+          name: corepanel-${{ env.VERSION }}
           path: out/*
           retention-days: 30
 
@@ -75,15 +82,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="v${{ inputs.version }}"
+          tag="v$VERSION"
           notes="Бинарники: corepanel-linux-<arch>. Пакеты: corepanel_<версия>_all_<openwrt|entware>.ipk и .apk (OpenWrt 25.x). Пакет один для всех процессоров: нужный бинарник он скачает сам."
           if gh release view "$tag" >/dev/null 2>&1; then
             # релиз с таким тегом уже есть (повторный запуск): обновляем файлы и описание, а не падаем
             gh release upload "$tag" out/* --clobber
-            gh release edit "$tag" --title "corepanel ${{ inputs.version }}" --notes "$notes" --prerelease=false
+            gh release edit "$tag" --title "corepanel $VERSION" --notes "$notes" --prerelease=false
           else
             gh release create "$tag" out/* \
-              --title "corepanel ${{ inputs.version }}" \
+              --title "corepanel $VERSION" \
               --notes "$notes" \
               --target "${{ github.sha }}"
           fi
