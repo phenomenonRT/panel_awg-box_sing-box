@@ -21,6 +21,8 @@ type Monitor struct {
 	// AvoidSubnet — после сбоя сначала брать узел из другой подсети. Diagnose — определять, что с узлом.
 	AvoidSubnet bool `json:"avoid_subnet,omitempty"`
 	Diagnose    bool `json:"diagnose,omitempty"`
+	// AllDownPause — когда никто не отвечает, сначала проверить интернет напрямую и не опрашивать серверы часто.
+	AllDownPause bool `json:"all_down_pause,omitempty"`
 	// ProbeURL — откуда скачивать; «{bytes}» заменяется размером. Пусто — стандартный адрес.
 	ProbeURL string `json:"probe_url,omitempty"`
 	// ProbeKB — сколько килобайт скачивать за одну проверку (0 = 256).
