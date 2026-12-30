@@ -2313,5 +2313,8 @@
 "Проверять интернет и реже опрашивать серверы, когда никто не отвечает": "Check the internet and poll servers less often when none answers",
 "Работает в группах «быстрый до сбоя». Без интернета узлы не помечаются; когда лежат все узлы, пауза между проверками растёт до минуты.": "Works in “fastest until failure” groups. Without internet nodes are not marked; when all nodes are down, the pause between checks grows up to a minute.",
 "По умолчанию панель замечает узел, через который несколько соединений подряд отправляют запросы и не получают ответа. Узел отмечается, только если это подтвердила загрузка файла (при включённой проверке передачи данных) или если не проходит и проверка задержки: выключенное видео выглядит так же.": "By default the panel notices a node through which several connections in a row send requests and get no reply. The node is marked only if a file download confirms it (when the data transfer check is on) or if the latency check also fails: a stopped video looks the same.",
-", но проверка задержки проходит — узел не трогаю (включите «Проверять передачу данных», чтобы это проверялось загрузкой)": ", but the latency check passes — the node is left alone (turn on “Check data transfer” to verify this with a download)"
+", но проверка задержки проходит — узел не трогаю (включите «Проверять передачу данных», чтобы это проверялось загрузкой)": ", but the latency check passes — the node is left alone (turn on “Check data transfer” to verify this with a download)",
+"без TLS": "no TLS",
+"без TLS + Vision": "no TLS + Vision",
+"Шифрование и защита": "Encryption and security"
 }
