@@ -10,6 +10,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"runtime/debug"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,6 +26,24 @@ import (
 )
 
 var version = "dev"
+
+// releaseTag — номер релиза в том виде, в каком его ставит Go из тега коммита.
+var releaseTag = regexp.MustCompile(`^v\d+(\.\d+)+(-dev\.\d+)?$`)
+
+// Сборка без -X main.version берёт номер из тега: Go 1.24 сам записывает его в программу, когда коммит
+// помечен тегом и в папке нет изменений. Иначе остаётся «dev».
+func init() {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		version = versionFrom(version, bi.Main.Version)
+	}
+}
+
+func versionFrom(set, tag string) string {
+	if set == "dev" && releaseTag.MatchString(tag) {
+		return strings.TrimPrefix(tag, "v")
+	}
+	return set
+}
 
 const usage = `corepanel %s — панель amnezia-box для OpenWrt и Keenetic
 
