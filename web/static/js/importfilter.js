@@ -5,6 +5,14 @@ const AMNEZIA_TYPES = ['awg', 'mieru', 'snell'];
 export const coreSupports = (n, core) => core === 'amnezia' || !(AMNEZIA_TYPES.includes(n.type) || n.network === 'xhttp');
 const netOf = (n) => (['vless', 'vmess', 'trojan'].includes(n.type) ? n.network || 'tcp' : '');
 
+// Что внутри протокола; '' — выбирать не из чего. То же, что securityOf в internal/subs/filter.go.
+export function securityOf(n) {
+  if (['vless', 'vmess', 'trojan'].includes(n.type)) return (n.reality ? 'reality' : n.tls ? 'tls' : 'none') + (String(n.flow || '').includes('vision') ? '-vision' : '');
+  return n.type === 'shadowsocks' && n.method ? 'ss:' + n.method.toLowerCase() : '';
+}
+const SECURITY = { reality: 'Reality', 'reality-vision': 'Reality + Vision', tls: 'TLS', 'tls-vision': 'TLS + Vision', none: 'без TLS', 'none-vision': 'без TLS + Vision' };
+export const securityLabel = (k) => SECURITY[k] || (k.startsWith('ss:') ? 'SS ' + k.slice(3) : k);
+
 // «443, 8000-9000» → [[443,443],[8000,9000]]; нераспознанные куски пропускаются.
 function parsePorts(text) {
   return String(text || '').split(/[,; ]+/).map((p) => {
@@ -20,6 +28,7 @@ export function matches(n, f) {
   if (!f) return true;
   if (f.types && f.types.length && !f.types.includes(n.type)) return false;
   if (f.networks && f.networks.length && netOf(n) && !f.networks.includes(netOf(n))) return false;
+  if (f.security && f.security.length && securityOf(n) && !f.security.includes(securityOf(n))) return false;
   const want = parsePorts(f.ports);
   if (want.length) {
     const have = [...(n.port ? [[n.port, n.port]] : []), ...(n.server_ports || []).flatMap((p) => parsePorts(p))];
@@ -37,29 +46,31 @@ export const applyFilter = (nodes, f, core) => nodes.filter((n) => coreSupports(
 export function pickNodes(nodes, core, typeNames, initial, title, lead) {
   const usable = nodes.filter((n) => coreSupports(n, core));
   const count = (key) => usable.reduce((m, n) => { const k = key(n); if (k) m.set(k, (m.get(k) || 0) + 1); return m; }, new Map());
-  const types = count((n) => n.type), nets = count(netOf);
+  const types = count((n) => n.type), nets = count(netOf), secs = count(securityOf);
   const ini = initial || {};
   const offTypes = new Set(ini.types ? [...types.keys()].filter((t) => !ini.types.includes(t)) : []);
   const offNets = new Set(ini.networks ? [...nets.keys()].filter((t) => !ini.networks.includes(t)) : []);
+  const offSecs = new Set(ini.security ? [...secs.keys()].filter((t) => !ini.security.includes(t)) : []);
   const f = { ports: ini.ports || '', name: ini.name || '', exclude: ini.exclude || '' };
   const filter = () => {
     const out = {};
     if (offTypes.size) out.types = [...types.keys()].filter((t) => !offTypes.has(t));
     if (offNets.size) out.networks = [...nets.keys()].filter((t) => !offNets.has(t));
+    if (offSecs.size) out.security = [...secs.keys()].filter((t) => !offSecs.has(t));
     if (f.ports.trim()) out.ports = f.ports.trim();
     if (f.name.trim()) out.name = f.name.trim();
     if (f.exclude.trim()) out.exclude = f.exclude.trim();
     return Object.keys(out).length ? out : null;
   };
   // сняты все галочки группы — это «ничего», а не «без ограничения»
-  const chosen = () => usable.filter((n) => !offTypes.has(n.type) && !offNets.has(netOf(n)) && matches(n, { ports: f.ports, name: f.name, exclude: f.exclude }));
+  const chosen = () => usable.filter((n) => !offTypes.has(n.type) && !offNets.has(netOf(n)) && !offSecs.has(securityOf(n)) && matches(n, { ports: f.ports, name: f.name, exclude: f.exclude }));
 
   const total = h('p', { style: 'margin:8px 0 0' });
   const preview = h('ul', { class: 'pick-list small' });
   const paint = () => {
     const list = chosen();
     clear(total).append(h('b', 'Будет добавлено: ' + list.length + ' из ' + nodes.length));
-    clear(preview).append(...list.slice(0, 200).map((n) => h('li', h('span', n.name), h('span', { class: 'mute' }, (typeNames[n.type] || n.type) + (n.port ? ' · ' + n.port : '')))));
+    clear(preview).append(...list.slice(0, 200).map((n) => h('li', h('span', n.name), h('span', { class: 'mute' }, [typeNames[n.type] || n.type, securityOf(n) && securityLabel(securityOf(n)), netOf(n), n.port].filter(Boolean).join(' · ')))));
   };
   const boxes = (title, map, off, label) => (map.size < 2 ? null : h('div', { style: 'margin-bottom:10px' }, h('h3', title),
     h('div', { class: 'row', style: 'gap:6px' }, [...map].map(([k, c]) => h('label', { class: 'chip' },
@@ -72,6 +83,7 @@ export function pickNodes(nodes, core, typeNames, initial, title, lead) {
     skipped ? note('warn', 'Выбранное ядро не умеет часть узлов (' + skipped + '): AmneziaWG, mieru, Snell и xhttp работают только на amnezia-box.') : null,
     boxes('Протокол', types, offTypes, (k) => typeNames[k] || k),
     boxes('Транспорт', nets, offNets, (k) => k),
+    boxes('Шифрование и защита', secs, offSecs, securityLabel),
     fgrid(field('Порты', input('ports', '443, 8000-9000'), 'Через запятую, можно диапазоны. Пусто — любые.'),
       field('Имя содержит', input('name', 'NL, DE'), 'Части имени через запятую: подойдёт любая. Пусто — любые.'),
       field('Имя не содержит', input('exclude', '⏳, Trial, Expire'), 'Узел, в имени которого есть любая из этих частей, не берётся. Действует и при обновлении подписки.')),
