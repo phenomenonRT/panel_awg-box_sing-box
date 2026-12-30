@@ -31,23 +31,34 @@ import (
 // failoverRetry — повтор, пока ядро не отвечает или ни один узел не прошёл проверку.
 const failoverRetry = 5 * time.Second
 
+const (
+	allDownMax       = time.Minute // до такой паузы растёт повтор, когда не отвечает ни один узел
+	offlineFullEvery = time.Minute // без связи всё равно изредка проверяем узлы: вдруг врёт сама проверка интернета
+)
+
+// internetProbeURL — второй адрес проверки интернета напрямую: открывается и там, где зарубежные режут.
+var internetProbeURL = "https://ya.ru"
+
 // maxVerify — у скольких кандидатов за один выбор проверять передачу данных: каждая неудачная проверка
 // длится до probeTimeout, а пока выбор не сделан, пользователь сидит без связи.
 const maxVerify = 4
 
 type failoverState struct {
-	picked    bool            // первый выбор после запуска ядра сделан
-	allDown   bool            // о недоступности всех узлов уже написано в журнал
-	reserve   map[string]bool // упавшие во время работы (только failover_reserve)
-	next      time.Time
-	lastProbe time.Time // когда в последний раз проверялась передача данных у текущего узла
-	kicked    string    // текущий узел, из-за отметки «данные не идут» которого проверка уже внеочередная
-	noted     time.Time // когда в последний раз писали, что адрес проверки, похоже, недоступен
-	hourSeen  int64     // час, в начале которого уже перепроверен «плохой в это время» узел
-	spares    []string  // запасные узлы (Watch = reserve)
-	spareAt   time.Time // когда их в последний раз проверяли
-	spareFrom string    // на каком кандидате остановился поиск запасных
-	spareSeen int       // сколько кандидатов уже перебрано за этот круг
+	picked     bool            // первый выбор после запуска ядра сделан
+	allDown    bool            // о недоступности всех узлов уже написано в журнал
+	reserve    map[string]bool // упавшие во время работы (только failover_reserve)
+	next       time.Time
+	lastProbe  time.Time // когда в последний раз проверялась передача данных у текущего узла
+	kicked     string    // текущий узел, из-за отметки «данные не идут» которого проверка уже внеочередная
+	noted      time.Time // когда в последний раз писали, что адрес проверки, похоже, недоступен
+	hourSeen   int64     // час, в начале которого уже перепроверен «плохой в это время» узел
+	spares     []string  // запасные узлы (Watch = reserve)
+	spareAt    time.Time // когда их в последний раз проверяли
+	spareFrom  string    // на каком кандидате остановился поиск запасных
+	spareSeen  int       // сколько кандидатов уже перебрано за этот круг
+	offline    bool      // нет связи у самого роутера (AllDownPause)
+	fullAt     time.Time // когда без связи в последний раз проверяли и узлы
+	downRounds int       // сколько проверок подряд не ответил ни один узел
 }
 
 func (s *Supervisor) watchFailover(done <-chan struct{}) {
@@ -119,6 +130,18 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		timeout = model.DelayTimeoutDefault
 	}
 
+	// без связи у роутера серверы не трогаем, только изредка — на случай, если ошиблась сама проверка интернета
+	force := false
+	if st.offline && set.Monitor.AllDownPause {
+		if time.Since(st.fullAt) >= offlineFullEvery {
+			force = true
+		} else if s.noInternet(ctx, set, g, st, testURL, timeout) {
+			return failoverRetry
+		}
+	} else {
+		st.offline = false
+	}
+
 	// на «direct» не задерживаемся: он отвечает всегда, а нужен только пока лежат все узлы
 	why := "" // почему текущий узел надо менять (stats.Why*)
 	if st.picked && group.Now != "" && group.Now != "direct" {
@@ -142,6 +165,10 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 			if ctx.Err() != nil {
 				return interval
 			}
+			// не отвечает — может, дело не в узле, а в самом интернете
+			if !ok && !force && s.noInternet(ctx, set, g, st, testURL, timeout) {
+				return failoverRetry
+			}
 			s.Stats.Check(group.Now, ok, delay)
 			switch {
 			case !ok:
@@ -153,6 +180,7 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		if why == "" {
 			delete(st.reserve, group.Now)
 			st.allDown, st.kicked = false, ""
+			st.offline, st.downRounds = false, 0
 			s.Stats.SetGroup(g.Name, g.Type, group.Now, reserveNames(g, st))
 			if g.Watch == model.WatchReserve {
 				s.keepSpares(ctx, set, g, st, group.All, group.Now, testURL, timeout)
@@ -242,12 +270,18 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		}
 	}
 	if p.name == "" {
+		if set.Monitor.AllDownPause && s.noInternet(ctx, set, g, st, testURL, timeout) {
+			return failoverRetry
+		}
 		if !st.allDown {
 			s.Logs.Add(fmt.Sprintf("[panel] группа %s: ни один узел не отвечает, повторяю проверку", g.Name))
 			st.allDown = true
 		}
 		s.notifyDown(set, g.Name)
-		return failoverRetry
+		return st.downPause(set)
+	}
+	if p.name != "direct" {
+		st.offline, st.downRounds = false, 0
 	}
 	if p.verified {
 		st.lastProbe = time.Now()
@@ -281,7 +315,52 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 	delete(st.reserve, p.name)
 	st.picked, st.allDown = true, false
 	s.Stats.SetGroup(g.Name, g.Type, p.name, reserveNames(g, st))
+	if p.name == "direct" && set.Monitor.AllDownPause { // сидим на direct: все узлы лежат
+		return max(interval, st.downPause(set))
+	}
 	return interval
+}
+
+// downPause — пауза после проверки, в которой не ответил никто: 5, 10, 20, 40, 60 секунд.
+func (st *failoverState) downPause(set *model.Settings) time.Duration {
+	if !set.Monitor.AllDownPause {
+		return failoverRetry
+	}
+	d := failoverRetry << min(st.downRounds, 4)
+	st.downRounds++
+	return min(d, allDownMax)
+}
+
+// noInternet — нет связи у самого роутера: напрямую не открывается ни один из двух адресов. Тогда узлы
+// ни при чём: не помечаем их, не переключаемся и не опрашиваем. Без галочки всегда false.
+func (s *Supervisor) noInternet(ctx context.Context, set *model.Settings, g model.Group, st *failoverState, testURL string, timeout int) bool {
+	if !set.Monitor.AllDownPause {
+		return false
+	}
+	up := false
+	for _, u := range []string{testURL, internetProbeURL} {
+		_, err := clashDelay(ctx, set, "direct", u, timeout)
+		if up = err == nil || errors.Is(err, errProbeSkipped); up || ctx.Err() != nil {
+			break
+		}
+	}
+	if ctx.Err() != nil {
+		return true // ядро останавливается: ничего не меняем
+	}
+	if up {
+		if st.offline {
+			st.offline = false
+			s.Logs.Add(fmt.Sprintf("[panel] группа %s: связь появилась, проверяю узлы", g.Name))
+		}
+		return false
+	}
+	if !st.offline {
+		s.Logs.Add(fmt.Sprintf("[panel] группа %s: нет связи у самого роутера — узлы не проверяю и не помечаю", g.Name))
+		st.offline, st.fullAt = true, time.Now()
+	} else if time.Since(st.fullAt) >= offlineFullEvery {
+		st.fullAt = time.Now()
+	}
+	return true
 }
 
 // usable — запасные, которые всё ещё в группе, не текущий узел и без отметок.
