@@ -3,7 +3,8 @@
 # Использование: scripts/build.sh [версия]
 set -eu
 cd "$(dirname "$0")/.."
-VER="${1:-$(date +%Y.%m.%d)}"
+# без номера — «dev»: тогда он берётся из тега коммита (дата выглядела бы новее любого релиза)
+VER="${1:-dev}"
 mkdir -p dist
 build() { # имя GOOS GOARCH [ENV...]
   name="$1"; os="$2"; arch="$3"; shift 3

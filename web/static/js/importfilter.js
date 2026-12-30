@@ -51,12 +51,14 @@ export function pickNodes(nodes, core, typeNames, initial, title, lead) {
   const offTypes = new Set(ini.types ? [...types.keys()].filter((t) => !ini.types.includes(t)) : []);
   const offNets = new Set(ini.networks ? [...nets.keys()].filter((t) => !ini.networks.includes(t)) : []);
   const offSecs = new Set(ini.security ? [...secs.keys()].filter((t) => !ini.security.includes(t)) : []);
+  // пустой список значит «без ограничения», поэтому «сняты все галочки» записывается как ['-']
+  const allowed = (all, off) => { const on = [...all.keys()].filter((t) => !off.has(t)); return on.length ? on : ['-']; };
   const f = { ports: ini.ports || '', name: ini.name || '', exclude: ini.exclude || '' };
   const filter = () => {
     const out = {};
-    if (offTypes.size) out.types = [...types.keys()].filter((t) => !offTypes.has(t));
-    if (offNets.size) out.networks = [...nets.keys()].filter((t) => !offNets.has(t));
-    if (offSecs.size) out.security = [...secs.keys()].filter((t) => !offSecs.has(t));
+    if (offTypes.size) out.types = allowed(types, offTypes);
+    if (offNets.size) out.networks = allowed(nets, offNets);
+    if (offSecs.size) out.security = allowed(secs, offSecs);
     if (f.ports.trim()) out.ports = f.ports.trim();
     if (f.name.trim()) out.name = f.name.trim();
     if (f.exclude.trim()) out.exclude = f.exclude.trim();

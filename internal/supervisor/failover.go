@@ -132,14 +132,25 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 
 	// без связи у роутера серверы не трогаем, только изредка — на случай, если ошиблась сама проверка интернета
 	force := false
-	if st.offline && set.Monitor.AllDownPause {
-		if time.Since(st.fullAt) >= offlineFullEvery {
-			force = true
-		} else if s.noInternet(ctx, set, g, st, testURL, timeout) {
+	switch {
+	case !set.Monitor.AllDownPause:
+		st.offline = false
+	case st.offline && time.Since(st.fullAt) < offlineFullEvery:
+		if s.noInternet(ctx, set, g, st, testURL, timeout) {
 			return failoverRetry
 		}
-	} else {
-		st.offline = false
+	case st.offline:
+		// редкая тихая проверка: пока не ответил никто, узлам ничего не записывается
+		nodes := slices.DeleteFunc(slices.Clone(group.All), func(n string) bool { return n == "direct" })
+		if len(rankMembers(ctx, set, nodes, testURL, timeout, nil)) == 0 {
+			st.fullAt = time.Now()
+			return failoverRetry
+		}
+		force = true
+	case !st.picked || group.Now == "direct": // дальше будут проверяться все узлы сразу
+		if s.noInternet(ctx, set, g, st, testURL, timeout) {
+			return failoverRetry
+		}
 	}
 
 	// на «direct» не задерживаемся: он отвечает всегда, а нужен только пока лежат все узлы
@@ -357,8 +368,6 @@ func (s *Supervisor) noInternet(ctx context.Context, set *model.Settings, g mode
 	if !st.offline {
 		s.Logs.Add(fmt.Sprintf("[panel] группа %s: нет связи у самого роутера — узлы не проверяю и не помечаю", g.Name))
 		st.offline, st.fullAt = true, time.Now()
-	} else if time.Since(st.fullAt) >= offlineFullEvery {
-		st.fullAt = time.Now()
 	}
 	return true
 }
