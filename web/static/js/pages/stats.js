@@ -80,7 +80,7 @@ export default async function (root) {
     if (!rep.nodes.length) return h('p', { class: 'mute' }, 'Проверок пока не было. Статистика появится после первой проверки узлов группой «быстрый до сбоя» или самим ядром.');
     const table = tableOf(['Узел', 'Протокол', 'Состояние', 'Проверок / сбоев', 'Падений', 'Ушли с узла', 'Задержка', 'Скорость'], rep.nodes.map((n) => {
       const [txtS, kind] = STATUS[n.status] || [n.status, ''];
-      const detail = n.suspect_why ? n.suspect_why : n.status === 'down' ? 'лежит ' + fmtDur(n.down_total_s) : '';
+      const detail = n.status === 'down' ? 'лежит ' + fmtDur(n.down_total_s) : n.suspect_why === 'down' ? '' : n.suspect_why || '';
       const speed = n.speed > 0 ? mbit(n.speed) + ' (проверка ' + ago(n.speed_at) + ')' : n.obs > 0 ? mbit(n.obs) + ' (по трафику, пик ' + mbit(n.peak) + ')' : n.probe_err ? 'проверка не прошла: ' + n.probe_err : '—';
       return h('tr', h('td', n.name), h('td', n.protocol), h('td', badge(txtS, kind), detail ? h('div', { class: 'small mute' }, detail) : null,
         DIAG[n.diag] ? h('div', { class: 'small' }, h('b', 'Диагноз: '), DIAG[n.diag][0], h('div', { class: 'mute' }, DIAG[n.diag][1])) : null),

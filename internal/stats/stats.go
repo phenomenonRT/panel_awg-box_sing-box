@@ -344,8 +344,9 @@ func (s *Stats) NoteSwitch(group, typ, current string) {
 	s.mu.Unlock()
 }
 
-// SetSuspect помечает узел как «пинг есть, данных нет» на ttl. Возвращает true, если узел
-// стал подозрительным только что (в журнал событий пишется один раз).
+// SetSuspect ставит узлу отметку на ttl. why == WhyDown — узел не отвечает совсем: это уже учтено в сбоях, и в
+// «пинг есть, данных нет» не считается. Возвращает true, если отметки не было (или была только WhyDown,
+// а теперь это «нет данных»).
 func (s *Stats) SetSuspect(name string, ttl time.Duration, why string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -358,16 +359,19 @@ func (s *Stats) SetSuspect(name string, ttl time.Duration, why string) bool {
 	if fresh {
 		n.Diag, n.DiagAt = "", time.Time{}
 	}
+	noData := why != WhyDown && (fresh || n.SuspectWhy == WhyDown)
 	n.SuspectUntil = now.Add(ttl)
 	n.SuspectWhy = why
-	if fresh {
+	if fresh || noData {
+		n.markBad(now)
+	}
+	if noData {
 		n.NoData++
 		n.NoDataAt = now
-		n.markBad(now)
 		n.bucket(now).NoData++
 		s.event(Event{Kind: EvNoData, Node: name, Detail: why})
 	}
-	return fresh
+	return fresh || noData
 }
 
 func dayOf(t time.Time) int64 { _, off := t.Zone(); return (t.Unix() + int64(off)) / 86400 }
