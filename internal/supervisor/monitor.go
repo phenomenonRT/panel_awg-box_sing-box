@@ -10,6 +10,7 @@ package supervisor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -426,16 +427,31 @@ func (s *Supervisor) pollConnections(ctx context.Context, set *model.Settings, m
 	}
 }
 
-// stallSuspect: через узел несколько соединений подряд ждут ответа. Если включена проверка передачи данных,
-// сначала проверяем загрузкой: вдруг это просто тихие соединения (долгие запросы, уведомления).
+// stallSuspect: через узел несколько соединений подряд ждут ответа. Само по себе это ещё не блокировка: так же
+// выглядят выключенное видео (клиент послал отмену, ответа на неё не бывает), долгие запросы и уведомления.
+// Поэтому узел помечается, только если это подтверждает загрузка файла через него, а без проверки передачи
+// данных — только если через него не проходит и проверка задержки.
 func (s *Supervisor) stallSuspect(ctx context.Context, set *model.Settings, name string, conns int) {
 	detail := fmt.Sprintf("%d соединений отправили запросы и не получили ответа", conns)
+	verified := false
 	if set.Monitor.DataCheck && set.ProbePort(name) != 0 {
-		if r := s.probe(ctx, set, name); !r.Skipped && r.OK {
+		r := s.probe(ctx, set, name)
+		verified = !r.Skipped
+		if !r.Skipped && r.OK {
 			s.Logs.Add(fmt.Sprintf("[panel] узел %s: соединения ждали ответа, но проверка загрузкой прошла (%.1f Мбит/с) — это не сбой", name, r.Mbit))
 			return
 		} else if !r.Skipped && r.Err != "" {
 			detail += "; загрузка через узел: " + r.Err
+		}
+	}
+	if !verified {
+		_, err := clashDelay(ctx, set, name, interfaceRecoveryProbeURL, model.DelayTimeoutDefault)
+		switch {
+		case ctx.Err() != nil || errors.Is(err, errProbeSkipped):
+			return
+		case err == nil:
+			s.Logs.Add(fmt.Sprintf("[panel] узел %s: %s, но проверка задержки проходит — узел не трогаю (включите «Проверять передачу данных», чтобы это проверялось загрузкой)", name, detail))
+			return
 		}
 	}
 	s.markNoData(set, name, detail)

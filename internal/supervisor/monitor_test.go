@@ -287,7 +287,8 @@ func TestAnalyzeConnectionsFindsStalledNode(t *testing.T) {
 }
 
 // monitorCore изображает Clash API с /proxies, /traffic и /connections.
-func monitorCore(t *testing.T, conns func() []clashConn, proxies func() string) *model.Settings {
+// delay — ответ проверки задержки в мс; без него проверка не проходит.
+func monitorCore(t *testing.T, conns func() []clashConn, proxies func() string, delay ...int) *model.Settings {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -298,6 +299,14 @@ func monitorCore(t *testing.T, conns func() []clashConn, proxies func() string) 
 		case "/connections":
 			json.NewEncoder(w).Encode(map[string]any{"connections": conns()})
 		default:
+			if strings.HasSuffix(r.URL.Path, "/delay") {
+				if len(delay) > 0 {
+					fmt.Fprintf(w, `{"delay":%d}`, delay[0])
+				} else {
+					w.WriteHeader(http.StatusGatewayTimeout)
+				}
+				return
+			}
 			http.NotFound(w, r)
 		}
 	}))
