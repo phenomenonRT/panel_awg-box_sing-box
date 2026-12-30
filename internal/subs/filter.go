@@ -83,6 +83,9 @@ func Matches(n model.Node, f *model.ImportFilter) bool {
 	if nt := netOf(n); len(f.Networks) > 0 && nt != "" && !contains(f.Networks, nt) {
 		return false
 	}
+	if sec := securityOf(n); len(f.Security) > 0 && sec != "" && !contains(f.Security, sec) {
+		return false
+	}
 	if want := parsePorts(f.Ports); len(want) > 0 {
 		var have [][2]int
 		if n.Port > 0 {
@@ -119,6 +122,28 @@ func Matches(n model.Node, f *model.ImportFilter) bool {
 		}
 	}
 	return false
+}
+
+// securityOf — что внутри протокола; «» — выбирать не из чего. То же, что securityOf в importfilter.js.
+func securityOf(n model.Node) string {
+	switch n.Type {
+	case "vless", "vmess", "trojan":
+		v := "none"
+		if n.Reality {
+			v = "reality"
+		} else if n.TLS {
+			v = "tls"
+		}
+		if strings.Contains(n.Flow, "vision") {
+			v += "-vision"
+		}
+		return v
+	case "shadowsocks":
+		if n.Method != "" {
+			return "ss:" + strings.ToLower(n.Method)
+		}
+	}
+	return ""
 }
 
 // Apply оставляет узлы, которые умеет выбранное ядро и которые подходят под фильтр.
