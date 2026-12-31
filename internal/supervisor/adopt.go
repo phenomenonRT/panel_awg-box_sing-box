@@ -200,7 +200,7 @@ func (s *Supervisor) Adopt(set *model.Settings) bool {
 		go s.refreshRuleSets(set, s.RuntimeDir(st.Core), s.ruleSetsRAMDir(set, st.Core), done)
 		// Маршруты прежний процесс панели обновлял сам; его тикер умер вместе с ним, а правила могли
 		// устареть (интерфейс пересоздавался, пока панель обновлялась). Возвращаем слежение обоим наборам.
-		s.startRouteWatchesLocked(set, done)
+		s.startRouteWatchesLocked(set, s.watchUntilStopLocked(done))
 	}
 	go func() {
 		// подхваченное ядро — потомок этого же процесса (exec не меняет pid), поэтому его можно «пожать»;

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"corepanel/internal/model"
@@ -71,6 +72,7 @@ func (s *Supervisor) sweepOnce(ctx context.Context, set *model.Settings) int {
 	}
 	results := make([]res, len(targets))
 	var wg sync.WaitGroup
+	var gone atomic.Bool
 	sem := make(chan struct{}, set.ConnLimit.ParallelChecks())
 	for i, name := range targets {
 		wg.Add(1)
@@ -80,9 +82,13 @@ func (s *Supervisor) sweepOnce(ctx context.Context, set *model.Settings) int {
 			defer func() { <-sem }()
 			r := res{name: name}
 			for range 2 { // одна потерянная проверка — ещё не сбой
-				if d, err := clashDelay(ctx, set, name, interfaceRecoveryProbeURL, timeout); err == nil {
+				d, err := clashDelay(ctx, set, name, interfaceRecoveryProbeURL, timeout)
+				if err == nil {
 					r.ok, r.delay = true, d
 					break
+				}
+				if coreGone(err) {
+					gone.Store(true)
 				}
 				if ctx.Err() != nil {
 					return
@@ -93,6 +99,11 @@ func (s *Supervisor) sweepOnce(ctx context.Context, set *model.Settings) int {
 	}
 	wg.Wait()
 	if ctx.Err() != nil {
+		return -1
+	}
+	// ядро останавливали или перезапускали во время обхода: неудачи тут не от узлов
+	if gone.Load() {
+		s.Logs.Add("[panel] обход узлов: ядро переставало отвечать во время проверки — итоги не учитываю")
 		return -1
 	}
 	var dead []string

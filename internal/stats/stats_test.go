@@ -119,13 +119,14 @@ func TestWindowForgetsOldHours(t *testing.T) {
 }
 
 func TestSwitchCountersAndGroup(t *testing.T) {
+	// первый выбор (WhyStart) переключением не считается
 	s, _ := newTest()
 	s.Switch("g", "", "a", WhyStart)
 	s.Switch("g", "a", "b", WhyDown)
 	s.Switch("g", "b", "direct", WhyDown)
 	s.SetGroup("g", "failover_reserve", "direct", []string{"a"})
 	r := s.Report(protos, "all", 10)
-	if len(r.Groups) != 1 || r.Groups[0].Switches != 3 || r.Groups[0].Current != "direct" || r.Groups[0].LastWhy != WhyDown {
+	if len(r.Groups) != 1 || r.Groups[0].Switches != 2 || r.Groups[0].Current != "direct" || r.Groups[0].LastWhy != WhyDown {
 		t.Fatalf("%+v", r.Groups)
 	}
 	a := find(r, "a")
@@ -135,7 +136,7 @@ func TestSwitchCountersAndGroup(t *testing.T) {
 	if find(r, "b").Away != 1 {
 		t.Fatalf("%+v", find(r, "b"))
 	}
-	if r.Summary.Switches != 3 || r.Summary.Reserve != 1 {
+	if r.Summary.Switches != 2 || r.Summary.Reserve != 1 {
 		t.Fatalf("%+v", r.Summary)
 	}
 	if _, ok := map[string]bool{"direct": true}["direct"]; !ok || find(r, "direct").Name != "" {

@@ -2316,5 +2316,6 @@
 ", но проверка задержки проходит — узел не трогаю (включите «Проверять передачу данных», чтобы это проверялось загрузкой)": ", but the latency check passes — the node is left alone (turn on “Check data transfer” to verify this with a download)",
 "без TLS": "no TLS",
 "без TLS + Vision": "no TLS + Vision",
-"Шифрование и защита": "Encryption and security"
+"Шифрование и защита": "Encryption and security",
+"[panel] обход узлов: ядро переставало отвечать во время проверки — итоги не учитываю": "[panel] node sweep: the core stopped answering during the check — results ignored"
 }

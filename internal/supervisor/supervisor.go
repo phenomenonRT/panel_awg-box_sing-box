@@ -126,6 +126,7 @@ type Supervisor struct {
 	lastStatusAt       time.Time
 	cmd                *exec.Cmd
 	done               chan struct{}
+	halt               func() // прекращает наблюдение за ядром (watchUntilStopLocked)
 	core               string
 	startedAt          time.Time
 	lastErr            string
@@ -494,14 +495,16 @@ func (s *Supervisor) startLocked(set *model.Settings, userInitiated bool) error 
 	// маршруты: применяем сразу и переприменяем, пока ядро работает, — правило «oif» пропадает или
 	// устаревает, когда VPN-интерфейс появляется позже или переподключается, а маршрут в таблице
 	// «своего» интерфейса исчезает вместе с устройством
-	s.startRouteWatchesLocked(set, done)
+	// наблюдатели (проверки узлов, маршруты, брандмауэр) прекращают работу уже в начале остановки ядра
+	quit := s.watchUntilStopLocked(done)
+	s.startRouteWatchesLocked(set, quit)
 	if s.Info.OS == platform.Keenetic {
 		if sc := firewall.TunForward(set, s.Info.FirewallBE); sc != nil {
 			if err := firewall.Apply(context.Background(), sc); err != nil {
 				s.Logs.Add("[panel] разрешение FORWARD для TUN: " + err.Error() + " (повторим автоматически)")
 			}
 			s.tfw = sc
-			go s.watchFirewall(sc, done)
+			go s.watchFirewall(sc, quit)
 		}
 	}
 	if sc := firewall.BlockIPv6(set); sc != nil {
@@ -526,7 +529,7 @@ func (s *Supervisor) startLocked(set *model.Settings, userInitiated bool) error 
 		} else {
 			s.fw = sc
 			s.Logs.Add("[panel] правила прозрачного проксирования применены (" + sp.Mode + ", " + sp.Backend + ")")
-			go s.watchFirewall(sc, done)
+			go s.watchFirewall(sc, quit)
 		}
 	}
 	// состояние нужно, чтобы новая панель (после обновления или аварийного перезапуска) подхватила ядро
@@ -534,6 +537,20 @@ func (s *Supervisor) startLocked(set *model.Settings, userInitiated bool) error 
 		s.Logs.Add("[panel] состояние ядра не сохранено: " + err.Error())
 	}
 	return nil
+}
+
+// watchUntilStopLocked — канал для наблюдателей за ядром. Он закрывается, как только ядро начали
+// останавливать (Stop) или оно завершилось само: пока ядро выключается, проверки узлов не должны принимать
+// это за их сбои, а слежение за брандмауэром — возвращать только что снятые правила. Вызывать под s.mu.
+func (s *Supervisor) watchUntilStopLocked(done <-chan struct{}) <-chan struct{} {
+	quit := make(chan struct{})
+	s.halt = sync.OnceFunc(func() { close(quit) })
+	halt := s.halt
+	go func() {
+		<-done
+		halt()
+	}()
+	return quit
 }
 
 // startRouteWatchesLocked применяет маршруты узлов-интерфейсов и «своих» интерфейсов панели и ставит оба
@@ -922,6 +939,9 @@ func (s *Supervisor) waitNetwork() {
 func (s *Supervisor) Stop() error {
 	s.mu.Lock()
 	s.desired, s.waitNet = false, false
+	if s.halt != nil {
+		s.halt() // до снятия правил и сигнала ядру
+	}
 	cmd, done, fw, ifw, nfw, v6, tfw := s.cmd, s.done, s.fw, s.ifw, s.nfw, s.v6, s.tfw
 	s.fw, s.ifw, s.nfw, s.v6, s.tfw = nil, nil, nil, nil, nil
 	s.clearState()

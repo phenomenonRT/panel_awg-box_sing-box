@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -374,6 +375,24 @@ func analyzeConnections(conns []clashConn, prev map[string]connRec, now time.Tim
 	return rounds, next
 }
 
+// udpDown — сколько байт принято через каждый узел по UDP с прошлого опроса (QUIC, например YouTube).
+func udpDown(conns []clashConn, prev map[string]connRec, nodes, groups map[string]bool) map[string]uint64 {
+	out := map[string]uint64{}
+	for _, c := range conns {
+		if c.Metadata.Network == "" || strings.EqualFold(c.Metadata.Network, "tcp") {
+			continue
+		}
+		if node := leafNode(c.Chains, nodes, groups); node != "" {
+			if p, ok := prev[c.ID]; !ok {
+				out[node] += c.Download
+			} else if c.Download >= p.down {
+				out[node] += c.Download - p.down
+			}
+		}
+	}
+	return out
+}
+
 func (s *Supervisor) pollConnections(ctx context.Context, set *model.Settings, ms *monitorState) {
 	var resp struct {
 		Connections []clashConn `json:"connections"`
@@ -392,15 +411,23 @@ func (s *Supervisor) pollConnections(ctx context.Context, set *model.Settings, m
 	for _, c := range resp.Connections {
 		s.Hosts.Note(c.Metadata.DestinationIP, c.Metadata.Host, c.Metadata.SourceIP)
 	}
+	udp := udpDown(resp.Connections, ms.prev, nodes, groups)
 	rounds, next := analyzeConnections(resp.Connections, ms.prev, now, nodes, groups)
 	dt := now.Sub(ms.prevAt).Seconds()
 	first := ms.prevAt.IsZero()
 	ms.prev, ms.prevAt = next, now
 
+	// скорость для статистики: весь приём через узел; поиск зависших соединений смотрит только на TCP
+	total := maps.Clone(udp)
 	for name, r := range rounds {
-		if !first && dt > 0 && r.down > 0 {
-			s.Stats.Observed(name, float64(r.down)*8/1e6/dt)
+		total[name] += r.down
+	}
+	for name, down := range total {
+		if !first && dt > 0 && down > 0 {
+			s.Stats.Observed(name, float64(down)*8/1e6/dt)
 		}
+	}
+	for name, r := range rounds {
 		if !first && dt > 0 && set.Monitor.DataCheck && set.ProbePort(name) != 0 &&
 			s.health.observe(name, float64(r.down)*8/1e6/dt, set.Monitor.MinMbit(), now) {
 			go s.confirmSlow(ctx, set, name)
@@ -447,12 +474,15 @@ func (s *Supervisor) stallSuspect(ctx context.Context, set *model.Settings, name
 	if !verified {
 		_, err := clashDelay(ctx, set, name, interfaceRecoveryProbeURL, model.DelayTimeoutDefault)
 		switch {
-		case ctx.Err() != nil || errors.Is(err, errProbeSkipped):
+		case ctx.Err() != nil || errors.Is(err, errProbeSkipped) || coreGone(err):
 			return
 		case err == nil:
 			s.Logs.Add(fmt.Sprintf("[panel] узел %s: %s, но проверка задержки проходит — узел не трогаю (включите «Проверять передачу данных», чтобы это проверялось загрузкой)", name, detail))
 			return
 		}
+	}
+	if ctx.Err() != nil {
+		return // ядро уже останавливают: неудача загрузки не от узла
 	}
 	s.markNoData(set, name, detail)
 }
