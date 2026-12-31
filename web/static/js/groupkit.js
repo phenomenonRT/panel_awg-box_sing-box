@@ -47,9 +47,10 @@ export function probePick(g, redraw, touch = st.touch) {
 }
 
 export const byPanel = (type) => type === 'failover' || type === 'failover_reserve'; // выбирает панель, а не ядро
+export const defaultInterval = (type) => (byPanel(type) ? 30 : type === 'fallback' ? 60 : 180);
 export const modeOpts = (cur) => Object.keys(MODES).filter((k) => k !== 'loadbalance' || k === cur).map((k) => [k, MODES[k].name]);
 
 // Новая группа с настройками по умолчанию для выбранного способа.
 export const newGroup = (name, type, members) => ({ name, type, members,
-  ...(type === 'selector' ? { default: members[0] || '' } : { url: DEFAULT_PROBE, interval: byPanel(type) ? 30 : type === 'fallback' ? 60 : 180, idle_timeout: 1800 }),
+  ...(type === 'selector' ? { default: members[0] || '' } : { url: DEFAULT_PROBE, interval: defaultInterval(type), idle_timeout: 1800 }),
   ...(type === 'urltest' ? { tolerance: 50 } : type === 'urltest_stable' ? { tolerance: 500 } : {}) });
