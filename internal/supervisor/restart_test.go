@@ -111,3 +111,13 @@ func TestCoreGoneIgnoresTimeouts(t *testing.T) {
 		t.Fatal("ответ ядра принят за его остановку")
 	}
 }
+
+// Считается прирост с прошлого опроса, а не весь объём соединения.
+func TestUDPDownCountsOnlyNewBytes(t *testing.T) {
+	c := clashConn{ID: "q", Download: 300, Chains: []string{"a", "auto"}}
+	c.Metadata.Network = "udp"
+	got := udpDown([]clashConn{c}, map[string]connRec{"q": {down: 100}}, map[string]bool{"a": true}, map[string]bool{"auto": true})
+	if got["a"] != 200 {
+		t.Fatalf("%v", got)
+	}
+}
