@@ -44,6 +44,7 @@ var internetProbeURL = "https://ya.ru"
 const maxVerify = 4
 
 type failoverState struct {
+	since      time.Time       // первый шаг после запуска ядра
 	picked     bool            // первый выбор после запуска ядра сделан
 	allDown    bool            // о недоступности всех узлов уже написано в журнал
 	reserve    map[string]bool // упавшие во время работы (только failover_reserve)
@@ -112,6 +113,9 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 	if interval < 10*time.Second {
 		interval = 30 * time.Second
 	}
+	if st.since.IsZero() {
+		st.since = time.Now()
+	}
 	var group struct {
 		Type string   `json:"type"`
 		Now  string   `json:"now"`
@@ -167,14 +171,19 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 			if fails < 1 {
 				fails = 2
 			}
+			var err error
 			for range fails {
-				if d, err := clashDelay(ctx, set, group.Now, testURL, timeout); err == nil {
+				var d int
+				if d, err = clashDelay(ctx, set, group.Now, testURL, timeout); err == nil {
 					ok, delay = true, d
 					break
 				}
 			}
 			if ctx.Err() != nil {
 				return interval
+			}
+			if coreGone(err) {
+				return failoverRetry
 			}
 			// не отвечает — может, дело не в узле, а в самом интернете
 			if !ok && !force && s.noInternet(ctx, set, g, st, testURL, timeout) {
@@ -235,6 +244,15 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 			return vFail
 		}
 	}
+	// сразу после запуска ядра узлы ещё поднимаются: первые неудачи выбора сбоями не считаем
+	rec := s.Stats.Check
+	if !st.picked && time.Since(st.since) < startupGrace {
+		rec = func(name string, ok bool, delay int) {
+			if ok {
+				s.Stats.Check(name, ok, delay)
+			}
+		}
+	}
 	var p pick
 	// Сначала — узкий круг: запасные и/или узлы из других подсетей. Если там никто не годится, смотрим всех.
 	pool := group.All
@@ -255,7 +273,7 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 	found := false
 	var rejected []string // отвергнутые в узком круге: отметки ставим, только если виноват не адрес проверки
 	for _, list := range narrow {
-		p = pickMember(ctx, set, list, group.Now, skip, testURL, timeout, verify, s.Stats.Check)
+		p = pickMember(ctx, set, list, group.Now, skip, testURL, timeout, verify, rec)
 		if p.name != "" && p.name != "direct" && !p.inconclusive && !slices.Contains(p.rejected, p.name) {
 			found = true
 			break
@@ -266,7 +284,7 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		}
 	}
 	if !found {
-		p = pickMember(ctx, set, group.All, group.Now, skip, testURL, timeout, verify, s.Stats.Check)
+		p = pickMember(ctx, set, group.All, group.Now, skip, testURL, timeout, verify, rec)
 	}
 	if ctx.Err() != nil {
 		return interval
@@ -281,6 +299,9 @@ func (s *Supervisor) failoverStep(ctx context.Context, set *model.Settings, g mo
 		}
 	}
 	if p.name == "" {
+		if err := clashGetJSON(ctx, set, "/version", 4096, &struct{}{}); err != nil {
+			return failoverRetry // не узлы: само ядро перестало отвечать
+		}
 		if set.Monitor.AllDownPause && s.noInternet(ctx, set, g, st, testURL, timeout) {
 			return failoverRetry
 		}
@@ -351,6 +372,9 @@ func (s *Supervisor) noInternet(ctx context.Context, set *model.Settings, g mode
 	up := false
 	for _, u := range []string{testURL, internetProbeURL} {
 		_, err := clashDelay(ctx, set, "direct", u, timeout)
+		if coreGone(err) {
+			return true // ядро перезапускается: ничего не меняем
+		}
 		if up = err == nil || errors.Is(err, errProbeSkipped); up || ctx.Err() != nil {
 			break
 		}
@@ -446,7 +470,7 @@ func (s *Supervisor) keepSpares(ctx context.Context, set *model.Settings, g mode
 		}
 		tries++
 		d, err := clashDelay(ctx, set, n, testURL, timeout)
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || coreGone(err) {
 			return
 		}
 		s.Stats.Check(n, err == nil, d)
@@ -585,7 +609,7 @@ func rankMembers(ctx context.Context, set *model.Settings, members []string, tes
 		go func() {
 			defer func() { <-slots; wg.Done() }()
 			d, err := clashDelay(ctx, set, m, testURL, timeout)
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || coreGone(err) {
 				return // остановка ядра, а не сбой узла
 			}
 			if rec != nil {
@@ -670,6 +694,14 @@ func clashDelay(ctx context.Context, set *model.Settings, name, testURL string, 
 		return 0, errors.New("проверка не получила ответ")
 	}
 	return res.Delay, nil
+}
+
+// coreGone — не ответило само управление ядром (ядро останавливается или перезапускается), а не узел не
+// прошёл проверку. Такое нельзя записывать узлу в сбои.
+func coreGone(err error) bool {
+	var transport *url.Error
+	// истёкшее ожидание не в счёт: так выглядит и зависшая проверка одного узла
+	return errors.As(err, &transport) && !transport.Timeout()
 }
 
 // clashCall обращается к /proxies/<name><suffix> ядра. 404 возвращается как errProbeSkipped.

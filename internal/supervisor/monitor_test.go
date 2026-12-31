@@ -27,8 +27,9 @@ type rig struct {
 	sup    *Supervisor
 	st     *failoverState
 	g      model.Group
-	pings  map[string]int // сколько раз спрашивали задержку
-	probes map[string]int // сколько раз скачивали через узел
+	pings  map[string]int  // сколько раз спрашивали задержку
+	gone   map[string]bool // ядро останавливается: на проверку этого узла обрывает соединение
+	probes map[string]int  // сколько раз скачивали через узел
 }
 
 func newRig(t *testing.T, typ string, dataCheck bool) *rig {
@@ -43,6 +44,8 @@ func newRig(t *testing.T, typ string, dataCheck bool) *rig {
 			r.pings[name]++
 		}
 		switch {
+		case isDelay && r.gone[name]:
+			panic(http.ErrAbortHandler)
 		case isDelay && r.delays[name] > 0:
 			fmt.Fprintf(w, `{"delay":%d}`, r.delays[name])
 		case isDelay:
@@ -144,7 +147,7 @@ func TestFailoverRecordsStatistics(t *testing.T) {
 	r.step("c", "b упал", func() { r.delays["b"] = 0; r.delays["a"] = 200 })
 	r.step("b", "c упал, b поднялся", func() { r.delays["c"] = 0; r.delays["b"] = 30 })
 	rep := r.report()
-	if len(rep.Groups) != 1 || rep.Groups[0].Switches != 3 || rep.Groups[0].Current != "b" {
+	if len(rep.Groups) != 1 || rep.Groups[0].Switches != 2 || rep.Groups[0].Current != "b" {
 		t.Fatalf("группа: %+v", rep.Groups)
 	}
 	b, c := node(rep, "b"), node(rep, "c")

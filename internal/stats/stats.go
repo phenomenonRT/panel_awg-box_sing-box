@@ -295,10 +295,10 @@ func (s *Stats) Switch(group, from, to, why string) {
 	now := s.Now()
 	g := s.group(group)
 	g.Current = to
-	g.Switches++
-	g.bucket(now).Away++ // для групп Away — число переключений
 	g.LastAt, g.LastFrom, g.LastTo, g.LastWhy = now, from, to, why
-	if why != WhyStart {
+	if why != WhyStart { // выбор после запуска ядра переключением не считается
+		g.Switches++
+		g.bucket(now).Away++ // для групп Away — число переключений
 		if n := s.node(from); n != nil && from != "direct" {
 			n.Away++
 			n.bucket(now).Away++
@@ -358,6 +358,9 @@ func (s *Stats) SetSuspect(name string, ttl time.Duration, why string) bool {
 	fresh := !now.Before(n.SuspectUntil)
 	if fresh {
 		n.Diag, n.DiagAt = "", time.Time{}
+	}
+	if why == WhyDown && !fresh && n.SuspectWhy != WhyDown {
+		why = n.SuspectWhy // «нет данных» сильнее: такую отметку обход пингом снимать не должен
 	}
 	noData := why != WhyDown && (fresh || n.SuspectWhy == WhyDown)
 	n.SuspectUntil = now.Add(ttl)
@@ -430,9 +433,11 @@ func (s *Stats) ClearSuspect(name string) bool {
 	if n == nil || !s.Now().Before(n.SuspectUntil) {
 		return false
 	}
+	if n.SuspectWhy != WhyDown { // просто не отвечавший узел: про его возвращение уже есть «узел поднялся»
+		s.event(Event{Kind: EvDataOK, Node: name})
+	}
 	n.SuspectUntil = time.Time{}
 	n.SuspectWhy = ""
-	s.event(Event{Kind: EvDataOK, Node: name})
 	return true
 }
 
@@ -692,11 +697,12 @@ func (s *Stats) Report(protocols map[string]string, window string, events int) R
 		}
 		unstable := w.Outages >= unstableOutages || (w.Checks >= unstableMinChecks && float64(w.Fails) >= unstableFailRatio*float64(w.Checks))
 		switch {
-		case n.Down && now.Sub(n.LastFail) > staleDown:
+		// пока держится отметка (обход ставит её на два своих периода), неотвечающий узел не «давно не проверялся»
+		case n.Down && now.Sub(n.LastFail) > staleDown && !nr.Suspect:
 			nr.Status, nr.score = StatusStale, 0
 		case n.Down:
 			nr.Status, nr.score = StatusDown, 5
-		case nr.Suspect:
+		case nr.Suspect && nr.SuspectWhy != WhyDown:
 			nr.Status, nr.score = StatusNoData, 4
 		case unstable:
 			nr.Status, nr.score = StatusUnstable, 3
