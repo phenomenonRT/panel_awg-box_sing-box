@@ -35,6 +35,8 @@ function ago(iso) {
   return sec < 5 ? 'только что' : fmtDur(sec) + ' назад';
 }
 const mbit = (v) => (v > 0 ? v.toFixed(v < 10 ? 1 : 0) + ' Мбит/с' : '—');
+// время последней проверки задержки узла: позднейшее из удачной и неудачной
+const lastCheck = (n) => [n.last_ok, n.last_fail].filter((t) => t && !t.startsWith('0001')).sort((a, b) => new Date(a) - new Date(b)).pop();
 
 export default async function (root) {
   const s = S.settings;
@@ -65,27 +67,46 @@ export default async function (root) {
       why('Как читать эту страницу',
         h('p', null, 'Панель следит за узлами и записывает, кто и когда подводил. Нужно это, чтобы понять, какие серверы и протоколы у вас реально нестабильны, и не гадать по ощущениям.'),
         h('p', null, '«Не отвечает» — узел не прошёл проверку задержки. «Нестабилен» — за сутки падал 3 раза и больше или не проходила каждая четвёртая проверка. «Пинг есть, данных нет» — узел отвечает на проверку, но данные через него не идут: его проверка задержки читает только заголовки ответа.'),
-        h('p', null, '«В резерве» — группа «быстрый до сбоя, без возврата» уже уходила с этого узла и не вернётся на него, пока не останется других рабочих.')));
+        h('p', null, '«В резерве» — группа «быстрый до сбоя, без возврата» уже уходила с этого узла и не вернётся на него, пока не останется других рабочих.'),
+        h('p', null, '«Выбран сейчас» — узел, через который идёт группа. В режимах «быстрый до сбоя» он проверяется каждый «Интервал проверки» группы, а остальные — намного реже.')));
+  }
+
+  // какие узлы сейчас выбраны в группах: имя узла → названия групп
+  function selected(rep) {
+    const names = new Set(rep.nodes.map((n) => n.name)), out = new Map();
+    for (const g of rep.groups) if (names.has(g.current)) out.set(g.current, [...(out.get(g.current) || []), g.name]);
+    return out;
   }
 
   function groups(rep) {
     if (!rep.groups.length) return h('p', { class: 'mute' }, 'Групп с автоматическим выбором пока нет: переключения появятся, когда в них начнётся работа.');
     return tableOf(['Группа', 'Режим', 'Сейчас', 'Переключений', 'Последнее'], rep.groups.map((g) => h('tr',
-      h('td', g.name), h('td', GTYPE[g.type] || g.type || '—'), h('td', g.current || '—'),
+      h('td', g.name), h('td', GTYPE[g.type] || g.type || '—'), h('td', g.current || '—', currentNote(rep, g.current)),
       h('td', String(g.switches) + (win === '24h' && g.switches_total !== g.switches ? ' (всего ' + g.switches_total + ')' : '')),
       h('td', g.last_at && !g.last_at.startsWith('0001') ? ago(g.last_at) + ': ' + (g.last_from || '—') + ' → ' + g.last_to + ' (' + (WHY[g.last_why] || g.last_why) + ')' : '—'))));
   }
 
+  // под выбранным узлом в таблице групп: задержка и когда его проверяли
+  function currentNote(rep, name) {
+    const n = rep.nodes.find((x) => x.name === name), at = n && lastCheck(n);
+    if (!at) return null;
+    return h('div', { class: 'small mute' }, (n.delay && n.status !== 'down' ? n.delay + ' мс · ' : '') + 'последняя проверка ' + ago(at));
+  }
+
   function nodes(rep) {
     if (!rep.nodes.length) return h('p', { class: 'mute' }, 'Проверок пока не было. Статистика появится после первой проверки узлов группой «быстрый до сбоя» или самим ядром.');
-    const table = tableOf(['Узел', 'Протокол', 'Состояние', 'Проверок / сбоев', 'Падений', 'Ушли с узла', 'Задержка', 'Скорость'], rep.nodes.map((n) => {
+    const cur = selected(rep);
+    const rows = [...rep.nodes].sort((a, b) => cur.has(b.name) - cur.has(a.name)); // выбранные сейчас — сверху
+    const table = tableOf(['Узел', 'Протокол', 'Состояние', 'Проверок / сбоев', 'Падений', 'Ушли с узла', 'Задержка', 'Скорость'], rows.map((n) => {
       const [txtS, kind] = STATUS[n.status] || [n.status, ''];
       const detail = n.status === 'down' ? 'лежит ' + fmtDur(n.down_total_s) : n.suspect_why === 'down' ? '' : n.suspect_why || '';
-      const speed = n.speed > 0 ? mbit(n.speed) + ' (проверка ' + ago(n.speed_at) + ')' : n.obs > 0 ? mbit(n.obs) + ' (по трафику, пик ' + mbit(n.peak) + ')' : n.probe_err ? 'проверка не прошла: ' + n.probe_err : '—';
-      return h('tr', h('td', n.name), h('td', n.protocol), h('td', badge(txtS, kind), detail ? h('div', { class: 'small mute' }, detail) : null,
+      const speed = n.speed > 0 ? mbit(n.speed) + ' (проверка ' + ago(n.speed_at) + ')' : n.obs > 0 || n.peak > 0 ? mbit(n.obs) + ' (по трафику, пик ' + mbit(n.peak) + ')' : n.probe_err ? 'проверка не прошла: ' + n.probe_err : '—';
+      const at = lastCheck(n);
+      return h('tr', h('td', n.name, cur.has(n.name) ? h('div', null, badge('выбран сейчас', 'acc'), h('span', { class: 'small mute' }, ' ' + cur.get(n.name).join(', '))) : null),
+        h('td', n.protocol), h('td', badge(txtS, kind), detail ? h('div', { class: 'small mute' }, detail) : null,
         DIAG[n.diag] ? h('div', { class: 'small' }, h('b', 'Диагноз: '), DIAG[n.diag][0], h('div', { class: 'mute' }, DIAG[n.diag][1])) : null),
-        h('td', n.checks + ' / ' + n.fails + (n.checks ? ' (' + n.fail_pct + '%)' : '')), h('td', String(n.outages)), h('td', String(n.away)),
-        h('td', n.delay ? n.delay + ' мс' + (n.delay_avg ? ' (в среднем ' + n.delay_avg + ')' : '') : '—'), h('td', speed));
+        h('td', n.checks + ' / ' + n.fails + (n.checks ? ' (' + n.fail_pct + '%)' : ''), at ? h('div', { class: 'small mute' }, 'последняя проверка ' + ago(at)) : null), h('td', String(n.outages)), h('td', String(n.away)),
+        h('td', n.delay ? n.delay + (n.delay_avg ? ' мс (в среднем ' + n.delay_avg + ')' : ' мс') : '—'), h('td', speed));
     }));
     if (!rep.nodes.some((n) => DIAG[n.diag])) return table;
     return h('div', null, table, h('p', { class: 'small mute' }, 'Диагноз делается по признакам и может ошибаться. На настоящем ядре и роутере эта функция не проверялась.'));

@@ -2,7 +2,7 @@ import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, num, dur, sel,
 import { get } from '../api.js';
 import { delayClass } from '../awgstatus.js';
 import * as st from '../state.js';
-import { MODES, byPanel, modeOpts, DEFAULT_PROBE, probePick, newGroup } from '../groupkit.js';
+import { MODES, byPanel, modeOpts, DEFAULT_PROBE, probePick, newGroup, defaultInterval } from '../groupkit.js';
 
 const S = st.S;
 
@@ -225,9 +225,11 @@ export default async function (root) {
       if (g.type !== previousType) {
         if (g.type === 'urltest') g.tolerance = 50;
         if (g.type === 'urltest_stable') g.tolerance = 500;
+        // интервал «по умолчанию» прежнего режима не переносим: быстрому до сбоя нужны 30 с, а не 3 мин
+        if (g.interval === defaultInterval(previousType)) g.interval = 0;
         previousType = g.type;
       }
-      if (g.type !== 'selector') { g.url = g.url || DEFAULT_PROBE; if (!g.interval) g.interval = byPanel(g.type) ? 30 : g.type === 'fallback' ? 60 : 180; if (!g.idle_timeout) g.idle_timeout = 1800; }
+      if (g.type !== 'selector') { g.url = g.url || DEFAULT_PROBE; if (!g.interval) g.interval = defaultInterval(g.type); if (!g.idle_timeout) g.idle_timeout = 1800; }
       if (g.type === 'urltest' && !g.tolerance) g.tolerance = 50;
       if (g.type === 'urltest_stable' && !g.tolerance) g.tolerance = 500;
       st.touch(); draw();

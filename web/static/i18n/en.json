@@ -1954,7 +1954,7 @@
 "(проверка": "(check",
 "(по трафику, пик": "(from traffic, peak",
 "проверка не прошла:": "check failed:",
-"(в среднем": "(average",
+"мс (в среднем": "ms (average",
 "Нет данных.": "No data.",
 "Узлов": "Nodes",
 "Проблемных": "Problem",
@@ -2317,5 +2317,9 @@
 "без TLS": "no TLS",
 "без TLS + Vision": "no TLS + Vision",
 "Шифрование и защита": "Encryption and security",
-"[panel] обход узлов: ядро переставало отвечать во время проверки — итоги не учитываю": "[panel] node sweep: the core stopped answering during the check — results ignored"
+"[panel] обход узлов: ядро переставало отвечать во время проверки — итоги не учитываю": "[panel] node sweep: the core stopped answering during the check — results ignored",
+"выбран сейчас": "selected now",
+"последняя проверка": "last check",
+"«Выбран сейчас» — узел, через который идёт группа. В режимах «быстрый до сбоя» он проверяется каждый «Интервал проверки» группы, а остальные — намного реже.": "“Selected now” is the node the group is using. In the “fastest until it fails” modes it is checked every group “Check interval”, the others much less often.",
+"мс ·": "ms ·"
 }
