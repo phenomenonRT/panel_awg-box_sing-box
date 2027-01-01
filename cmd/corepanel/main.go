@@ -142,6 +142,9 @@ func run(args []string) {
 		fmt.Fprintln(os.Stderr, m)
 		sup.Logs.Add("[panel] " + m)
 	}
+	for _, m := range st.Notes() {
+		sup.Logs.Add("[panel] " + m)
+	}
 
 	srv.Updater.Restart = func() error {
 		exe, err := os.Executable()

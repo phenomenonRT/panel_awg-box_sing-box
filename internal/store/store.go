@@ -8,8 +8,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"corepanel/internal/model"
@@ -25,6 +27,15 @@ type Store struct {
 	fresh bool
 	// recovered — что пришлось восстановить из копии после обрыва записи (например, отключения питания).
 	recovered []string
+	// notes — что панель сама поменяла в настройках при обновлении.
+	notes []string
+}
+
+// Notes возвращает описания изменений, внесённых в настройки при загрузке.
+func (st *Store) Notes() []string {
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	return append([]string(nil), st.notes...)
 }
 
 // Recovered возвращает описания файлов, которые были повреждены и восстановлены из копии.
@@ -79,6 +90,9 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	} else {
 		st.fresh = true
+	}
+	if groups := set.Migrate(); len(groups) > 0 {
+		st.notes = append(st.notes, fmt.Sprintf("интервал проверки изменён с 3 мин на 30 с у групп: %s. Вернуть можно в «Группы» → «Параметры проверки»", strings.Join(groups, ", ")))
 	}
 	set.Normalize()
 	// Узлов подписок в ОЗУ на диске нет (там остались только их имена): ставим заглушки, пока подписка не скачана.

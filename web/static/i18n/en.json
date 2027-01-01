@@ -2321,5 +2321,7 @@
 "выбран сейчас": "selected now",
 "последняя проверка": "last check",
 "«Выбран сейчас» — узел, через который идёт группа. В режимах «быстрый до сбоя» он проверяется каждый «Интервал проверки» группы, а остальные — намного реже.": "“Selected now” is the node the group is using. In the “fastest until it fails” modes it is checked every group “Check interval”, the others much less often.",
-"мс ·": "ms ·"
+"мс ·": "ms ·",
+". Вернуть можно в «Группы» → «Параметры проверки»": ". You can change it back in “Groups” → “Check settings”",
+"интервал проверки изменён с 3 мин на 30 с у групп:": "check interval changed from 3 min to 30 s for groups:"
 }
