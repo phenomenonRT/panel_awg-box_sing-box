@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"corepanel/internal/installer"
 	"corepanel/internal/model"
@@ -247,5 +249,38 @@ func TestClampDelayTimeout(t *testing.T) {
 	}
 	if got := timeout("timeout=не-число"); got != "не-число" {
 		t.Errorf("нечисловой timeout → %q, запрос менять не должны", got)
+	}
+}
+
+func TestPanelRestart(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("перезапуск панели только на Linux")
+	}
+	dir := t.TempDir()
+	info := platform.Info{OS: "linux", DataDir: dir, BinDir: dir + "/bin"}
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Panel(":0")
+	inst := installer.New(info)
+	srv := New("test", info, st, supervisor.New(info, inst, st.Get), inst)
+	done := make(chan struct{})
+	srv.Updater.Restart = func() error { close(done); return nil }
+	old := restartDelay
+	restartDelay = time.Millisecond
+	defer func() { restartDelay = old }()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	if r, out := do(t, http.DefaultClient, "POST", ts.URL+"/api/panel/restart", "{}"); r.StatusCode != 200 || !strings.Contains(out, `"boot":"`) {
+		t.Fatalf("перезапуск: %d %s", r.StatusCode, out)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("перезапуск не вызван")
+	}
+	if r, _ := do(t, http.DefaultClient, "POST", ts.URL+"/api/panel/restart", "{}"); r.StatusCode != 409 {
+		t.Fatalf("повторный перезапуск должен отклоняться: %d", r.StatusCode)
 	}
 }

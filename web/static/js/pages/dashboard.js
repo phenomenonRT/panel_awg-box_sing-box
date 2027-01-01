@@ -14,10 +14,9 @@ export default async function (root) {
 
   const svcBox = h('div', { class: 'card' });
   const pendBox = h('div');
-  const platBox = h('div', { class: 'card' });
   const clashBox = h('div');
   apd(root, pageHead('Обзор', 'Состояние сервиса, трафик и подключения'), pendBox,
-    h('div', { class: 'cols' }, svcBox, platBox), h('div', { style: 'height:14px' }), clashBox);
+    svcBox, clashBox);
 
   // ---- сервис ----
   async function act(kind, btn) {
@@ -53,19 +52,6 @@ export default async function (root) {
     if (st.isDirty()) pendBox.append(note('warn', h('b', 'Есть несохранённые изменения. '), 'Сохраните их кнопкой внизу страницы.'));
     else if (S.needApply) pendBox.append(note('warn', h('b', 'Настройки сохранены, но не применены. '), 'Нажмите «Применить» внизу или перезапустите сервис.'));
   }
-  function drawPlat() {
-    const p = (S.system && S.system.platform) || {};
-    clear(platBox).append(h('h2', 'Платформа'), h('dl', { class: 'kv' },
-      h('dt', 'Система'), h('dd', p.os_name || p.os || '—'),
-      h('dt', 'Архитектура'), h('dd', (p.arch || '—') + (p.machine ? ' (' + p.machine + ')' : '')),
-      h('dt', 'Память'), h('dd', p.mem_total_mb ? p.mem_total_mb + ' МБ' : '—'),
-      h('dt', 'Свободно в ' + (p.bin_dir || 'каталоге ядер')), h('dd', p.bin_free_mb != null ? h('span', { class: p.bin_free_mb < 70 ? 'lowspace' : '', title: p.bin_free_mb < 70 ? 'Мало места: ядру нужно 30–40 МБ. Каталог установки меняется в «Компоненты».' : '' }, p.bin_free_mb + ' МБ') : '—'),
-      h('dt', 'LAN-интерфейс'), h('dd', p.lan_iface || '—'),
-      h('dt', 'Брандмауэр'), h('dd', p.firewall_backend || '—'),
-      h('dt', 'Панель'), h('dd', (S.system && S.system.panel_version) || '—')),
-    (p.notes && p.notes.length) ? h('div', { style: 'margin-top:10px' }, p.notes.map((n) => note('', n))) : null);
-  }
-
   // ---- Clash: трафик, прокси, подключения ----
   let clashOn = null, trafficStarted = false;
   const ui = {};
@@ -336,7 +322,7 @@ export default async function (root) {
   }
 
   async function refresh() { try { await st.loadStatus(); } catch (e) { /* покажем старое */ } paint(); }
-  function paint() { if (!alive) return; drawSvc(); drawPend(); drawPlat(); syncClash(); }
+  function paint() { if (!alive) return; drawSvc(); drawPend(); syncClash(); }
   const unsub = st.subscribe(() => { if (alive) { drawPend(); } });
   let tick = 0;
   paint();

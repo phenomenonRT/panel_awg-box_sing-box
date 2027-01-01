@@ -119,14 +119,51 @@ export default async function (root) {
     if (!u.checked_at && !(u.job && u.job.running)) { const c = await post('api/update/check'); if (alive) drawUpd(c); }
   }).catch(() => {});
 
+  // ---- платформа ----
+  const platCard = () => {
+    const p = (S.system && S.system.platform) || {};
+    return h('div', { class: 'card' }, h('h2', 'Платформа'), h('dl', { class: 'kv' },
+      h('dt', 'Система'), h('dd', p.os_name || p.os || '—'),
+      h('dt', 'Архитектура'), h('dd', (p.arch || '—') + (p.machine ? ' (' + p.machine + ')' : '')),
+      h('dt', 'Память'), h('dd', p.mem_total_mb ? p.mem_total_mb + ' МБ' : '—'),
+      h('dt', 'Свободно в ' + (p.bin_dir || 'каталоге ядер')), h('dd', p.bin_free_mb != null ? h('span', { class: p.bin_free_mb < 70 ? 'lowspace' : '', title: p.bin_free_mb < 70 ? 'Мало места: ядру нужно 30–40 МБ. Каталог установки меняется в «Компоненты».' : '' }, p.bin_free_mb + ' МБ') : '—'),
+      h('dt', 'LAN-интерфейс'), h('dd', p.lan_iface || '—'),
+      h('dt', 'Брандмауэр'), h('dd', p.firewall_backend || '—')),
+    (p.notes && p.notes.length) ? h('div', { style: 'margin-top:10px' }, p.notes.map((n) => note('', n))) : null);
+  };
+  // ---- перезапуск панели ----
+  async function restartPanel(btn) {
+    if (!(await confirmBox('Перезапустить панель? Интерфейс будет недоступен несколько секунд. Работающее ядро не останавливается.', 'Перезапустить'))) return;
+    const lost = st.isDirty() ? ' Несохранённые изменения будут потеряны.' : '';
+    if (!(await confirmBox('Точно перезапустить панель?' + lost, 'Да, перезапустить'))) return;
+    btn.disabled = true;
+    let boot;
+    try { boot = (await post('api/panel/restart')).boot; } catch (x) { btn.disabled = false; toastErr(x); return; }
+    toast('Панель перезапускается…', '', 6000);
+    const until = Date.now() + 40000;
+    const tick = async () => {
+      if (!alive) return;
+      try {
+        if ((await get('api/system')).boot !== boot) { location.reload(); return; }
+      } catch (x) { /* панель перезапускается */ }
+      if (Date.now() < until) { updT = setTimeout(tick, 1000); return; }
+      btn.disabled = false;
+      toast('Панель не ответила. Проверьте адрес панели и обновите страницу.', 'err', 10000);
+    };
+    clearTimeout(updT);
+    updT = setTimeout(tick, 1500);
+  }
+
   apd(root, pageHead('Система', 'Параметры самой панели'),
-    h('div', { class: 'card' }, h('h2', 'О панели'), h('dl', { class: 'kv' },
+    h('div', { class: 'cols', style: 'margin-bottom:14px' }, h('div', { class: 'card' }, h('h2', 'О панели'), h('dl', { class: 'kv' },
       h('dt', 'Версия'), h('dd', (S.system && S.system.panel_version) || '—'), h('dt', 'Вход'), h('dd', S.session && S.session.auth_enabled ? 'по паролю root' : 'без пароля (только из локальной сети)'),
       h('dt', 'Каталог данных'), h('dd', { class: 'mono' }, (S.system && S.system.platform && S.system.platform.data_dir) || '—'),
       h('dt', 'Проект на GitHub'), h('dd', { class: 'links' },
         ext('https://github.com/phenomenonRT/panel_awg-box_sing-box', 'Исходный код и описание'),
         ext('https://github.com/phenomenonRT/panel_awg-box_sing-box/releases', 'Релизы'),
-        ext('https://github.com/phenomenonRT/panel_awg-box_sing-box/issues', 'Сообщить о проблеме')))),
+        ext('https://github.com/phenomenonRT/panel_awg-box_sing-box/issues', 'Сообщить о проблеме'))),
+      h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn danger', onclick: (e) => restartPanel(e.currentTarget) }, 'Перезапустить панель'))),
+    platCard()),
     updBox,
     h('div', { class: 'card' }, h('h2', 'Разделы меню'),
       chk(S.settings.general, 'show_proxies', 'Показать настройки прокси', 'Добавляет в боковое меню раздел «Прокси»: свои SOCKS5 и HTTP прокси с паролями. Скрытие раздела уже созданные прокси не выключает.'),
