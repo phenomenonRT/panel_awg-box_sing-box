@@ -260,6 +260,10 @@ func (s *Stats) Check(name string, ok bool, delay int) {
 	b.Checks++
 	if ok {
 		n.LastOK = now
+		// отметка «не отвечал» от обхода снимается первым же ответом, а не только следующим обходом
+		if n.SuspectWhy == WhyDown {
+			n.SuspectUntil, n.SuspectWhy = time.Time{}, ""
+		}
 		if delay > 0 {
 			n.Delay = delay
 			if n.DelayAvg == 0 {

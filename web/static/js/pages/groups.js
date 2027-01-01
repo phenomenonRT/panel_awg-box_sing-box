@@ -155,7 +155,9 @@ export default async function (root) {
     await Promise.all(Array.from({ length: Math.min(6, names.length) }, worker));
     delete running[g.name];
     const ok = names.filter((m) => delays[m] > 0).sort((a, b) => delays[a] - delays[b]);
+    ok.forEach((m) => dead.delete(m)); // ответил сейчас — отметка «не отвечает» устарела
     draw();
+    loadDead(); // панель записала итоги проверки в статистику
     toast(ok.length ? 'Отвечает ' + ok.length + ' из ' + names.length + '. Быстрейший: «' + ok[0] + '», ' + delays[ok[0]] + ' мс' : 'Ни один узел не ответил', ok.length ? 'ok' : 'err');
   }
   function testRow(g) {
