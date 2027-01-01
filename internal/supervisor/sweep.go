@@ -123,9 +123,7 @@ func (s *Supervisor) sweepOnce(ctx context.Context, set *model.Settings) int {
 	ttl := 2 * set.Monitor.SweepEvery()
 	for _, r := range results {
 		s.Stats.Check(r.name, r.ok, r.delay)
-		if r.ok {
-			s.Stats.ClearSuspectIf(r.name, stats.WhyDown)
-		} else {
+		if !r.ok {
 			s.Stats.SetSuspect(r.name, ttl, stats.WhyDown)
 		}
 	}
