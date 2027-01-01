@@ -409,6 +409,13 @@ details:not(.rs-picker)>summary.small:hover,.gset>summary:hover{color:var(--ink)
 .rs-preset-source{position:sticky;top:-6px;z-index:1;background:var(--surface);padding:7px 8px 4px;color:var(--mute);font-size:12px}
 .rs-preset-divider{margin:4px 2px}
 .rs-throne-divider{border-top:2px solid var(--accent);margin:12px 2px 6px}
+/* поиск всегда сверху, прокручивается только список; заголовок источника держится в пределах своего раздела */
+.rs-picker[open]>.rs-preset-menu{display:flex;flex-direction:column;overflow:hidden}
+.rs-search{width:100%;flex:none;margin:0 0 4px}
+.rs-preset-list{overflow:auto;min-height:0;overscroll-behavior:contain}
+.rs-preset-list .rs-preset-source{top:0}
+.rs-preset-list [hidden]{display:none}
+.rs-desc{display:block}
 @media(max-width:820px){.rs-picker>summary.btn{width:100%}.rs-picker{display:block}.rs-preset-menu{width:100%}}
 .rs-chevron{font-size:13px}
 @media(max-width:820px){.rs-picker{flex:1 1 100%}.rs-preset-menu{left:0;right:0;width:auto}}

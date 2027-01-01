@@ -1,3 +1,5 @@
+import { describe, rank } from '../rulesearch.js';
+import { lang } from '../i18n.js';
 import { apd, h, clear, pageHead, note, field, fgrid, txt, num, dur, sel, chk, toast, help, modal } from '../ui.js';
 import { post } from '../api.js';
 import { ruleEditor } from '../rules.js';
@@ -181,39 +183,65 @@ export default async function (root) {
   const presetSummaryText = h('span', 'Выбрать шаблоны');
   const presetSummary = h('summary', { class: 'btn', 'aria-label': 'Выбрать шаблоны наборов правил' }, presetSummaryText,
     h('span', { class: 'rs-chevron', 'aria-hidden': 'true' }, '▾'));
-  let previousSource = '';
-  const presetOptions = [];
+  let previousSource = '', group = null;
+  const presetGroups = []; // источник: { el, items: [{ i, el, text }] }
   PRESETS.forEach((p, i) => {
     const source = presetSource(p);
     if (source !== previousSource) {
-      if (previousSource) presetOptions.push(h('hr', { class: 'rs-preset-divider' }));
-      presetOptions.push(h('div', { class: 'small mute rs-preset-source' }, source));
+      group = { el: h('div', { class: 'rs-group' }, h('div', { class: 'small mute rs-preset-source' }, source)), items: [] };
+      presetGroups.push(group);
       previousSource = source;
     }
-    presetOptions.push(h('label', { class: 'check rs-preset-option' },
+    const el = h('label', { class: 'check rs-preset-option' },
       h('input', { type: 'checkbox', onchange: (e) => {
         if (e.target.checked) selectedPresets.add(i); else selectedPresets.delete(i);
         updatePresetSummary();
-      } }), p[0]));
+      } }), p[0]);
+    group.el.append(el);
+    group.items.push({ i, el, text: p[0] + ' ' + (p[1] === 'list' ? p[2] : p[1] + '-' + p[2]) });
   });
-  // Списки Throne — тысячи наборов, поэтому отдельным разделом внизу: с поиском, загружаются при открытии.
+  // Списки Throne — тысячи наборов, поэтому отдельным разделом внизу: загружаются при открытии.
   const selectedThrone = new Map(); // имя → адрес
   let throne = null;
   const throneBox = h('div');
   const throneNote = h('div', { class: 'small mute rs-preset-option' }, 'Загружаю список…');
-  const throneSearch = h('input', { type: 'text', style: 'width:100%;margin:4px 0', placeholder: 'Поиск: youtube, telegram, ru…', 'aria-label': 'Поиск по спискам Throne', oninput: () => drawThrone() });
+  const presetNone = h('div', { class: 'small mute rs-preset-option', hidden: true }, 'Среди готовых шаблонов выше ничего не найдено.');
+  const search = h('input', { type: 'text', class: 'rs-search', placeholder: 'Поиск: youtube, telegram, Россия…', 'aria-label': 'Поиск по шаблонам', oninput: () => filterPresets() });
+  function filterPresets() {
+    const q = search.value.trim();
+    let any = false;
+    for (const g of presetGroups) {
+      let visible = 0;
+      for (const it of g.items) {
+        const ok = !q || rank(q, it.text) >= 0 || selectedPresets.has(it.i);
+        it.el.hidden = !ok;
+        if (ok) visible++;
+      }
+      g.el.hidden = !visible;
+      if (visible) any = true;
+    }
+    presetNone.hidden = any;
+    drawThrone();
+  }
   function drawThrone() {
     if (!throne) return;
-    const q = throneSearch.value.trim().toLowerCase();
-    const found = throne.items.filter((x) => x[0].toLowerCase().includes(q));
+    const q = search.value.trim();
+    const found = [];
+    for (const x of throne.items) {
+      const d = describe(x[0], throne.bases[x[1]], lang());
+      const r = rank(q, x[0], d.words);
+      if (r >= 0) found.push({ x, d, r });
+    }
+    found.sort((a, b) => a.r - b.r); // точные совпадения сверху, внутри — по алфавиту
     // отмеченные показываются всегда, чтобы не потерять их при новом поиске
-    const shown = [...throne.items.filter((x) => selectedThrone.has(x[0])), ...found.filter((x) => !selectedThrone.has(x[0])).slice(0, 60)];
+    const picked = throne.items.filter((x) => selectedThrone.has(x[0])).map((x) => ({ x, d: describe(x[0], throne.bases[x[1]], lang()) }));
+    const shown = [...picked, ...found.filter((f) => !selectedThrone.has(f.x[0])).slice(0, 60)];
     throneNote.textContent = 'Найдено: ' + found.length + ' из ' + throne.items.length + (found.length > 60 ? '. Уточните поиск, чтобы увидеть остальные.' : '');
-    clear(throneBox).append(...shown.map(([name, base, file]) => h('label', { class: 'check rs-preset-option' },
+    clear(throneBox).append(...shown.map(({ x: [name, base, file], d }) => h('label', { class: 'check rs-preset-option' },
       h('input', { type: 'checkbox', checked: selectedThrone.has(name), onchange: (e) => {
         if (e.target.checked) selectedThrone.set(name, throne.bases[base] + file); else selectedThrone.delete(name);
         updatePresetSummary();
-      } }), name)));
+      } }), h('span', name, h('span', { class: 'small mute rs-desc' }, d.parts.flatMap((p, k) => (k ? [' · ', h('span', p)] : [h('span', p)])))))));
   }
   async function loadThrone() {
     if (throne) return;
@@ -224,12 +252,14 @@ export default async function (root) {
       drawThrone();
     } catch (err) { throneNote.textContent = 'Не удалось загрузить список: ' + (err.message || err); }
   }
-  presetOptions.push(h('hr', { class: 'rs-preset-divider rs-throne-divider' }),
+  const throneGroup = h('div', { class: 'rs-group' },
+    h('hr', { class: 'rs-preset-divider rs-throne-divider' }),
     h('div', { class: 'small mute rs-preset-source' }, 'Списки Throne (throneproj/routeprofiles)'),
     h('div', { class: 'small mute rs-preset-option' }, 'Готовые наборы geosite и geoip, которые использует программа Throne. Отметьте нужные — они добавятся вместе с выбранными выше.'),
-    throneSearch, throneNote, throneBox);
+    throneNote, throneBox);
   const presetPicker = h('details', { class: 'rs-picker', ontoggle: () => { if (presetPicker.open) loadThrone(); } }, presetSummary,
-    h('div', { class: 'rs-preset-menu' }, presetOptions));
+    h('div', { class: 'rs-preset-menu' }, search,
+      h('div', { class: 'rs-preset-list' }, presetNone, presetGroups.map((g) => g.el), throneGroup)));
   const closePicker = (e) => { if (!presetPicker.isConnected) { document.removeEventListener('click', closePicker); return; } if (presetPicker.open && !presetPicker.contains(e.target)) presetPicker.open = false; };
   document.addEventListener('click', closePicker);
   presetPicker.addEventListener('keydown', (e) => { if (e.key === 'Escape' && presetPicker.open) { presetPicker.open = false; presetSummary.focus(); } });
@@ -287,9 +317,10 @@ export default async function (root) {
             added++;
           }
           selectedThrone.clear();
-          drawThrone();
           selectedPresets.clear();
           for (const checkbox of presetPicker.querySelectorAll('input[type=checkbox]')) checkbox.checked = false;
+          search.value = '';
+          filterPresets();
           updatePresetSummary();
           presetPicker.open = false;
           if (added) { st.touch(); ed.redraw(); drawSets(); }
