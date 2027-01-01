@@ -161,6 +161,7 @@ export default async function (root) {
     modal({ title: 'Набор «' + (r.name || 'новый') + '»', body, wide: true, buttons: [{ text: 'Готово', primary: true, onclick: () => { st.touch(); drawSets(); } }] });
   }
   function drawSets() {
+    markAdded();
     clear(setsBox);
     if (!s.rule_sets.length) { setsBox.append(h('div', { class: 'empty' }, 'Наборов пока нет. Выберите шаблон выше и укажите, куда направлять трафик из него.')); return; }
     setsBox.append(h('div', { class: 'tw' }, h('table', { class: 'nodes rsets' },
@@ -192,6 +193,23 @@ export default async function (root) {
       })))));
   }
 
+  // отметка в списке шаблонов: набор уже добавлен (или его имя занято набором с другим адресом)
+  function mark(label, name, url) {
+    const box = label.querySelector('input'), had = s.rule_sets.find((r) => r.name === name);
+    label.querySelector('.rs-state')?.remove();
+    if (box.disabled) box.checked = false;
+    box.disabled = !!had;
+    if (!had) return;
+    const same = had.url === url;
+    box.checked = same;
+    label.append(h('span', { class: 'badge rs-state' + (same ? ' ok' : '') }, same ? 'добавлен' : 'имя занято'));
+  }
+  const presetName = (p) => (p[1] === 'list' || p[1] === 'srs' ? p[2] : p[1] + '-' + p[2]);
+  const presetAddr = (p) => (p[1] === 'list' || p[1] === 'srs' ? p[3] : presetURL(core(), p[1], p[2]));
+  function markAdded() {
+    for (const g of presetGroups) for (const it of g.items) mark(it.el, presetName(PRESETS[it.i]), presetAddr(PRESETS[it.i]));
+    bigLists.forEach(drawList);
+  }
   const presetSel = { out: '' };
   const selectedPresets = new Set();
   const presetSummaryText = h('span', 'Выбрать шаблоны');
@@ -212,7 +230,7 @@ export default async function (root) {
         updatePresetSummary();
       } }), p[0]);
     group.el.append(el);
-    group.items.push({ i, el, text: p[0] + ' ' + (p[1] === 'list' || p[1] === 'srs' ? p[2] : p[1] + '-' + p[2]) });
+    group.items.push({ i, el, text: p[0] + ' ' + presetName(p) });
   });
   // Большие списки (тысячи наборов) — отдельными разделами внизу: загружаются при открытии.
   const selectedMore = new Map(); // адрес → имя
@@ -264,11 +282,13 @@ export default async function (root) {
     const picked = data.items.filter((x) => selectedMore.has(url(x))).map(entry);
     const shown = [...picked, ...found.filter((f) => !selectedMore.has(url(f.x))).slice(0, 60)];
     list.note.textContent = 'Найдено: ' + found.length + ' из ' + data.items.length + (found.length > 60 ? '. Уточните поиск, чтобы увидеть остальные.' : '');
-    clear(list.box).append(...shown.map(({ x, d }) => h('label', { class: 'check rs-preset-option' },
+    const labels = shown.map(({ x, d }) => h('label', { class: 'check rs-preset-option' },
       h('input', { type: 'checkbox', checked: selectedMore.has(url(x)), onchange: (e) => {
         if (e.target.checked) selectedMore.set(url(x), x[0]); else selectedMore.delete(url(x));
         updatePresetSummary();
-      } }), h('span', x[0], h('span', { class: 'small mute rs-desc' }, d.parts.flatMap((p, k) => (k ? [' · ', h('span', p)] : [h('span', p)])))))));
+      } }), h('span', x[0], h('span', { class: 'small mute rs-desc' }, d.parts.flatMap((p, k) => (k ? [' · ', h('span', p)] : [h('span', p)]))))));
+    labels.forEach((el, k) => mark(el, shown[k].x[0], url(shown[k].x)));
+    clear(list.box).append(...labels);
   }
   function loadLists() {
     bigLists.forEach(async (list) => {
@@ -324,9 +344,9 @@ export default async function (root) {
           const addedAt = Date.now();
           let added = 0, skipped = 0;
           for (const i of selectedPresets) {
-            const p = PRESETS[i]; const isList = p[1] === 'list'; const isSrs = p[1] === 'srs'; const name = isList || isSrs ? p[2] : p[1] + '-' + p[2];
+            const p = PRESETS[i]; const isList = p[1] === 'list'; const name = presetName(p);
             if (s.rule_sets.some((r) => r.name === name)) { skipped++; continue; }
-            s.rule_sets.push(isList ? { name, url: p[3], format: 'text', interval: DEFAULT_RULESET_INTERVAL, added_at: addedAt } : { name, url: isSrs ? p[3] : presetURL(core(), p[1], p[2]), format: 'srs', behavior: p[1] === 'geoip' ? 'ipcidr' : 'domain', interval: DEFAULT_RULESET_INTERVAL, added_at: addedAt });
+            s.rule_sets.push(isList ? { name, url: p[3], format: 'text', interval: DEFAULT_RULESET_INTERVAL, added_at: addedAt } : { name, url: presetAddr(p), format: 'srs', behavior: p[1] === 'geoip' ? 'ipcidr' : 'domain', interval: DEFAULT_RULESET_INTERVAL, added_at: addedAt });
             const existing = ruleOf(name);
             if (existing) existing.outbound = out;
             else s.rules.push({ type: 'rule_set', values: [name], outbound: out });

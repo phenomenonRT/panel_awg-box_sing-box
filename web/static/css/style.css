@@ -416,6 +416,7 @@ details:not(.rs-picker)>summary.small:hover,.gset>summary:hover{color:var(--ink)
 .rs-preset-list .rs-preset-source{top:0}
 .rs-preset-list [hidden]{display:none}
 .rs-desc{display:block}
+.rs-state{margin-left:auto;flex:none}
 @media(max-width:820px){.rs-picker>summary.btn{width:100%}.rs-picker{display:block}.rs-preset-menu{width:100%}}
 .rs-chevron{font-size:13px}
 @media(max-width:820px){.rs-picker{flex:1 1 100%}.rs-preset-menu{left:0;right:0;width:auto}}
