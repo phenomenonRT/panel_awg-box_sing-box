@@ -2325,5 +2325,14 @@
 "Поиск по шаблонам": "Search templates",
 "Поиск: youtube, telegram, Россия…": "Search: youtube, telegram, Russia…",
 "Среди готовых шаблонов выше ничего не найдено.": "Nothing found among the ready templates above.",
-"домены": "domains"
+"домены": "domains",
+"Все наборы доменов из ветки rule-set. Отметьте нужные — они добавятся вместе с выбранными выше.": "All domain rule sets from the rule-set branch. Tick what you need — they are added together with the ones selected above.",
+"Заблокированное РКН": "Blocked by Roskomnadzor",
+"Недоступное из России": "Unavailable from Russia",
+"Telegram, звонки": "Telegram, calls",
+"Discord, всё": "Discord, all",
+"Discord, домены": "Discord, domains",
+"Discord, голосовые чаты": "Discord, voice chats",
+"Discord, голосовые чаты без подсетей": "Discord, voice chats without subnets",
+"Кинопаб": "Kinopub"
 }

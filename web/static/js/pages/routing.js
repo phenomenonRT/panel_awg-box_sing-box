@@ -12,6 +12,18 @@ const ID = 'https://raw.githubusercontent.com/itdoginfo/allow-domains/main/';
 const MCT = 'https://raw.githubusercontent.com/avgustvishne/CDN-Cloud-MagiTrickle/main/data/';
 const ASN = 'https://sw.ext.io/asw/';
 const DEFAULT_RULESET_INTERVAL = 0;
+// готовые .srs из репозитория hoaxisr: [подпись, имя файла без .srs]
+const HOAXISR = 'https://repo.hoaxisr.ru/rulesets/srs/';
+const HOAXISR_SETS = [
+  ['Заблокированное РКН', 'rkn'], ['Недоступное из России', 'unavailable-in-russia'],
+  ['YouTube', 'youtube'], ['Telegram', 'telegram'], ['Telegram, звонки', 'telegram-voice-chats'], ['WhatsApp', 'whatsapp'],
+  ['Discord, всё', 'discord-full'], ['Discord, домены', 'discord-domains'], ['Discord, голосовые чаты', 'discord-voice-chats'],
+  ['Discord, голосовые чаты без подсетей', 'discord-voice-chats-no-cidr'],
+  ['Instagram', 'instagram'], ['X (Twitter)', 'x'], ['TikTok', 'tiktok'], ['LinkedIn', 'linkedin'],
+  ['OpenAI', 'openai'], ['Claude', 'claude'], ['Gemini', 'gemini'], ['Copilot', 'copilot'], ['Grok', 'grok'],
+  ['Google Meet', 'google-meet'], ['Netflix', 'netflix'], ['Spotify', 'spotify'], ['Кинопаб', 'kinopub'],
+  ['Roblox', 'roblox'], ['Nintendo', 'nintendo'], ['Bungie', 'bungie'],
+];
 // Единицы для «Обновлять раз в»: часы, сутки, месяцы (минуты и секунды не нужны). Значение хранится в секундах.
 const RULESET_INTERVAL_UNITS = [['ч', 3600], ['сут', 86400], ['мес', 30 * 86400]];
 const MCT_PROFILES = [
@@ -70,6 +82,7 @@ const PRESETS = [
     [`MagiTrickle: ${label} IPv4`, 'list', `magitrickle-${slug}-ipv4`, `${MCT}${path}-v4.txt`],
     [`MagiTrickle: ${label} IPv6`, 'list', `magitrickle-${slug}-ipv6`, `${MCT}${path}-v6.txt`],
   ]),
+  ...HOAXISR_SETS.map(([label, file]) => [`hoaxisr: ${label}`, 'srs', `hoaxisr-${file}`, `${HOAXISR}${file}.srs`]),
   ...ASN_PRESETS.map(([label, slug, path]) => [`ASN: ${label}`, 'list', `asn-${slug}`, `${ASN}${path}`]),
 ];
 function presetURL(core, kind, name) {
@@ -79,6 +92,7 @@ function presetURL(core, kind, name) {
   return 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/' + name + '.srs';
 }
 function presetSource(preset) {
+  if (preset[1] === 'srs') return 'hoaxisr (repo.hoaxisr.ru)';
   if (preset[1] !== 'list') return 'SagerNet (geosite, коды стран geoip), MetaCubeX (категории geoip)';
   if (preset[2].startsWith('itdog-')) return 'itdoginfo/allow-domains';
   if (preset[2].startsWith('magitrickle-')) return 'CDN-Cloud-MagiTrickle';
@@ -198,13 +212,23 @@ export default async function (root) {
         updatePresetSummary();
       } }), p[0]);
     group.el.append(el);
-    group.items.push({ i, el, text: p[0] + ' ' + (p[1] === 'list' ? p[2] : p[1] + '-' + p[2]) });
+    group.items.push({ i, el, text: p[0] + ' ' + (p[1] === 'list' || p[1] === 'srs' ? p[2] : p[1] + '-' + p[2]) });
   });
-  // Списки Throne — тысячи наборов, поэтому отдельным разделом внизу: загружаются при открытии.
-  const selectedThrone = new Map(); // имя → адрес
-  let throne = null;
-  const throneBox = h('div');
-  const throneNote = h('div', { class: 'small mute rs-preset-option' }, 'Загружаю список…');
+  // Большие списки (тысячи наборов) — отдельными разделами внизу: загружаются при открытии.
+  const selectedMore = new Map(); // адрес → имя
+  const bigList = (file, title, hint) => {
+    const note = h('div', { class: 'small mute rs-preset-option' }, 'Загружаю список…');
+    const box = h('div');
+    const el = h('div', { class: 'rs-group' },
+      h('hr', { class: 'rs-preset-divider rs-throne-divider' }),
+      h('div', { class: 'small mute rs-preset-source' }, title),
+      h('div', { class: 'small mute rs-preset-option' }, hint), note, box);
+    return { file, el, note, box, data: null };
+  };
+  const bigLists = [
+    bigList('data/sagernet.json', 'SagerNet/sing-geosite', 'Все наборы доменов из ветки rule-set. Отметьте нужные — они добавятся вместе с выбранными выше.'),
+    bigList('data/srslist.json', 'Списки Throne (throneproj/routeprofiles)', 'Готовые наборы geosite и geoip, которые использует программа Throne. Отметьте нужные — они добавятся вместе с выбранными выше.'),
+  ];
   const presetNone = h('div', { class: 'small mute rs-preset-option', hidden: true }, 'Среди готовых шаблонов выше ничего не найдено.');
   const search = h('input', { type: 'text', class: 'rs-search', placeholder: 'Поиск: youtube, telegram, Россия…', 'aria-label': 'Поиск по шаблонам', oninput: () => filterPresets() });
   function filterPresets() {
@@ -221,50 +245,50 @@ export default async function (root) {
       if (visible) any = true;
     }
     presetNone.hidden = any;
-    drawThrone();
+    bigLists.forEach(drawList);
   }
-  function drawThrone() {
-    if (!throne) return;
+  function drawList(list) {
+    const data = list.data;
+    if (!data) return;
     const q = search.value.trim();
+    const url = (x) => data.bases[x[1]] + x[2];
+    const entry = (x) => ({ x, d: describe(x[0], data.bases[x[1]], lang()) });
     const found = [];
-    for (const x of throne.items) {
-      const d = describe(x[0], throne.bases[x[1]], lang());
-      const r = rank(q, x[0], d.words);
-      if (r >= 0) found.push({ x, d, r });
+    for (const x of data.items) {
+      const e = entry(x);
+      e.r = rank(q, x[0], e.d.words);
+      if (e.r >= 0) found.push(e);
     }
     found.sort((a, b) => a.r - b.r); // точные совпадения сверху, внутри — по алфавиту
     // отмеченные показываются всегда, чтобы не потерять их при новом поиске
-    const picked = throne.items.filter((x) => selectedThrone.has(x[0])).map((x) => ({ x, d: describe(x[0], throne.bases[x[1]], lang()) }));
-    const shown = [...picked, ...found.filter((f) => !selectedThrone.has(f.x[0])).slice(0, 60)];
-    throneNote.textContent = 'Найдено: ' + found.length + ' из ' + throne.items.length + (found.length > 60 ? '. Уточните поиск, чтобы увидеть остальные.' : '');
-    clear(throneBox).append(...shown.map(({ x: [name, base, file], d }) => h('label', { class: 'check rs-preset-option' },
-      h('input', { type: 'checkbox', checked: selectedThrone.has(name), onchange: (e) => {
-        if (e.target.checked) selectedThrone.set(name, throne.bases[base] + file); else selectedThrone.delete(name);
+    const picked = data.items.filter((x) => selectedMore.has(url(x))).map(entry);
+    const shown = [...picked, ...found.filter((f) => !selectedMore.has(url(f.x))).slice(0, 60)];
+    list.note.textContent = 'Найдено: ' + found.length + ' из ' + data.items.length + (found.length > 60 ? '. Уточните поиск, чтобы увидеть остальные.' : '');
+    clear(list.box).append(...shown.map(({ x, d }) => h('label', { class: 'check rs-preset-option' },
+      h('input', { type: 'checkbox', checked: selectedMore.has(url(x)), onchange: (e) => {
+        if (e.target.checked) selectedMore.set(url(x), x[0]); else selectedMore.delete(url(x));
         updatePresetSummary();
-      } }), h('span', name, h('span', { class: 'small mute rs-desc' }, d.parts.flatMap((p, k) => (k ? [' · ', h('span', p)] : [h('span', p)])))))));
+      } }), h('span', x[0], h('span', { class: 'small mute rs-desc' }, d.parts.flatMap((p, k) => (k ? [' · ', h('span', p)] : [h('span', p)])))))));
   }
-  async function loadThrone() {
-    if (throne) return;
-    try {
-      const res = await fetch('data/srslist.json');
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      throne = await res.json();
-      drawThrone();
-    } catch (err) { throneNote.textContent = 'Не удалось загрузить список: ' + (err.message || err); }
+  function loadLists() {
+    bigLists.forEach(async (list) => {
+      if (list.data) return;
+      try {
+        const res = await fetch(list.file);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        list.data = await res.json();
+        drawList(list);
+      } catch (err) { list.note.textContent = 'Не удалось загрузить список: ' + (err.message || err); }
+    });
   }
-  const throneGroup = h('div', { class: 'rs-group' },
-    h('hr', { class: 'rs-preset-divider rs-throne-divider' }),
-    h('div', { class: 'small mute rs-preset-source' }, 'Списки Throne (throneproj/routeprofiles)'),
-    h('div', { class: 'small mute rs-preset-option' }, 'Готовые наборы geosite и geoip, которые использует программа Throne. Отметьте нужные — они добавятся вместе с выбранными выше.'),
-    throneNote, throneBox);
-  const presetPicker = h('details', { class: 'rs-picker', ontoggle: () => { if (presetPicker.open) loadThrone(); } }, presetSummary,
+  const presetPicker = h('details', { class: 'rs-picker', ontoggle: () => { if (presetPicker.open) loadLists(); } }, presetSummary,
     h('div', { class: 'rs-preset-menu' }, search,
-      h('div', { class: 'rs-preset-list' }, presetNone, presetGroups.map((g) => g.el), throneGroup)));
+      h('div', { class: 'rs-preset-list' }, presetNone, presetGroups.map((g) => g.el), bigLists.map((l) => l.el))));
   const closePicker = (e) => { if (!presetPicker.isConnected) { document.removeEventListener('click', closePicker); return; } if (presetPicker.open && !presetPicker.contains(e.target)) presetPicker.open = false; };
   document.addEventListener('click', closePicker);
   presetPicker.addEventListener('keydown', (e) => { if (e.key === 'Escape' && presetPicker.open) { presetPicker.open = false; presetSummary.focus(); } });
   function updatePresetSummary() {
-    const count = selectedPresets.size + selectedThrone.size;
+    const count = selectedPresets.size + selectedMore.size;
     const label = count ? 'Выбрано шаблонов: ' + count : 'Выбрать шаблоны';
     presetSummaryText.textContent = label;
     presetSummary.setAttribute('aria-label', label);
@@ -295,20 +319,20 @@ export default async function (root) {
         h('select', { 'aria-label': 'Куда направить', style: 'width:auto', onchange: (e) => { presetSel.out = e.target.value; } },
           outs().filter((o) => o[0] !== undefined).map(([v, t]) => h('option', { value: v, selected: v === proxyOut() }, t))),
         h('button', { class: 'btn primary', onclick: () => {
-          if (!selectedPresets.size && !selectedThrone.size) { toast('Выберите один или несколько шаблонов', 'err'); return; }
+          if (!selectedPresets.size && !selectedMore.size) { toast('Выберите один или несколько шаблонов', 'err'); return; }
           const out = presetSel.out || proxyOut();
           const addedAt = Date.now();
           let added = 0, skipped = 0;
           for (const i of selectedPresets) {
-            const p = PRESETS[i]; const isList = p[1] === 'list'; const name = isList ? p[2] : p[1] + '-' + p[2];
+            const p = PRESETS[i]; const isList = p[1] === 'list'; const isSrs = p[1] === 'srs'; const name = isList || isSrs ? p[2] : p[1] + '-' + p[2];
             if (s.rule_sets.some((r) => r.name === name)) { skipped++; continue; }
-            s.rule_sets.push(isList ? { name, url: p[3], format: 'text', interval: DEFAULT_RULESET_INTERVAL, added_at: addedAt } : { name, url: presetURL(core(), p[1], p[2]), format: 'srs', behavior: p[1] === 'geoip' ? 'ipcidr' : 'domain', interval: DEFAULT_RULESET_INTERVAL, added_at: addedAt });
+            s.rule_sets.push(isList ? { name, url: p[3], format: 'text', interval: DEFAULT_RULESET_INTERVAL, added_at: addedAt } : { name, url: isSrs ? p[3] : presetURL(core(), p[1], p[2]), format: 'srs', behavior: p[1] === 'geoip' ? 'ipcidr' : 'domain', interval: DEFAULT_RULESET_INTERVAL, added_at: addedAt });
             const existing = ruleOf(name);
             if (existing) existing.outbound = out;
             else s.rules.push({ type: 'rule_set', values: [name], outbound: out });
             added++;
           }
-          for (const [name, url] of selectedThrone) {
+          for (const [url, name] of selectedMore) {
             if (s.rule_sets.some((r) => r.name === name)) { skipped++; continue; }
             s.rule_sets.push({ name, url, format: 'srs', behavior: name.startsWith('geoip') ? 'ipcidr' : 'domain', interval: DEFAULT_RULESET_INTERVAL, added_at: addedAt });
             const existing = ruleOf(name);
@@ -316,7 +340,7 @@ export default async function (root) {
             else s.rules.push({ type: 'rule_set', values: [name], outbound: out });
             added++;
           }
-          selectedThrone.clear();
+          selectedMore.clear();
           selectedPresets.clear();
           for (const checkbox of presetPicker.querySelectorAll('input[type=checkbox]')) checkbox.checked = false;
           search.value = '';

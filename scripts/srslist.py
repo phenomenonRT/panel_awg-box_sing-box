@@ -38,4 +38,19 @@ def main():
     print(f"{len(items)} наборов, {OUT.stat().st_size // 1024} КБ")
 
 
+def sagernet():
+    """web/static/data/sagernet.json — все наборы ветки rule-set SagerNet/sing-geosite."""
+    api = "https://api.github.com/repos/SagerNet/sing-geosite/git/trees/rule-set"
+    tree = json.load(urllib.request.urlopen(api, timeout=60))
+    names = sorted(f["path"][:-4] for f in tree["tree"] if f["path"].endswith(".srs") and NAME.match(f["path"][:-4]))
+    if tree.get("truncated") or len(names) < 100:
+        sys.exit("список SagerNet неполный")
+    data = {"source": "https://github.com/SagerNet/sing-geosite/tree/rule-set", "date": datetime.date.today().isoformat(),
+            "bases": ["https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/"],
+            "items": [[n, 0, n + ".srs"] for n in names]}
+    OUT.with_name("sagernet.json").write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8")
+    print(f"SagerNet: {len(names)} наборов")
+
+
 main()
+sagernet()
