@@ -436,10 +436,33 @@ const (
 	ViaIface  = "iface"  // через выбранный сетевой интерфейс
 )
 
+// SettingsVersion — версия формата настроек; настройки старой версии один раз правит Migrate.
+const SettingsVersion = 2
+
+// Migrate переводит настройки прежней версии на текущую и возвращает названия групп, у которых изменился интервал.
+//
+// Версия 1 → 2: у групп «быстрый до сбоя» интервал 3 мин почти всегда остался от прежнего режима (при смене режима
+// он не сбрасывался), хотя по умолчанию там 30 с. Правится один раз: выбранные потом вручную 3 мин не трогаются.
+func (s *Settings) Migrate() []string {
+	if s.Version >= SettingsVersion {
+		return nil
+	}
+	var changed []string
+	for i := range s.Groups {
+		g := &s.Groups[i]
+		if (g.Type == "failover" || g.Type == "failover_reserve") && g.Interval == 180 {
+			g.Interval = 30
+			changed = append(changed, g.Name)
+		}
+	}
+	s.Version = SettingsVersion
+	return changed
+}
+
 // Default возвращает настройки «из коробки».
 func Default() *Settings {
 	return &Settings{
-		Version: 1,
+		Version: SettingsVersion,
 		Core:    CoreAmnezia,
 		General: General{
 			LogLevel: "warn", AllowLAN: true, BypassLAN: true, Sniff: true,
@@ -475,6 +498,7 @@ func clampCheckTimeout(ms int) int {
 
 // Normalize подставляет значения по умолчанию в пустые поля (после загрузки JSON).
 func (s *Settings) Normalize() {
+	s.Migrate()
 	d := Default()
 	if s.Core != CoreAmnezia { // другие ядра убраны из проекта
 		s.Core = d.Core
