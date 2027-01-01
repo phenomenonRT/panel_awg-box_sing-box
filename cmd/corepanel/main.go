@@ -146,6 +146,7 @@ func run(args []string) {
 		sup.Logs.Add("[panel] " + m)
 	}
 
+	flushStats := func() {} // задаётся ниже: статистика сохраняется перед перезапуском панели
 	srv.Updater.Restart = func() error {
 		exe, err := os.Executable()
 		if err != nil {
@@ -163,6 +164,7 @@ func run(args []string) {
 			}
 			_ = sup.Stop()
 		}
+		flushStats()
 		return updater.Reexec(exe)
 	}
 	go srv.Updater.AutoLoop(context.Background())
@@ -205,6 +207,7 @@ func run(args []string) {
 	if subs.InRAM(os.TempDir()) {
 		_ = sup.Stats.Load(statsFile)
 		saveStats = func() { _ = sup.Stats.Save(statsFile) }
+		flushStats = saveStats
 		go func() {
 			for range time.Tick(5 * time.Minute) {
 				saveStats()

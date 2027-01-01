@@ -2335,5 +2335,18 @@
 "Discord, голосовые чаты": "Discord, voice chats",
 "Discord, голосовые чаты без подсетей": "Discord, voice chats without subnets",
 "Кинопаб": "Kinopub",
-"имя занято": "name taken"
+"имя занято": "name taken",
+"[panel] перезапуск панели по запросу из интерфейса": "[panel] panel restart requested from the interface",
+"[panel] перезапустить панель не удалось:": "[panel] failed to restart the panel:",
+"Да, перезапустить": "Yes, restart",
+"Несохранённые изменения будут потеряны.": "Unsaved changes will be lost.",
+"Панель не ответила. Проверьте адрес панели и обновите страницу.": "The panel did not respond. Check the panel address and reload the page.",
+"Панель перезапускается…": "The panel is restarting…",
+"Перезапустить панель": "Restart panel",
+"Перезапустить панель? Интерфейс будет недоступен несколько секунд. Работающее ядро не останавливается.": "Restart the panel? The interface will be unavailable for a few seconds. A running core is not stopped.",
+"Точно перезапустить панель?": "Really restart the panel?",
+"идёт обновление панели — дождитесь окончания": "a panel update is in progress — wait for it to finish",
+"идёт установка ядра — дождитесь окончания": "a core installation is in progress — wait for it to finish",
+"перезапуск панели на этой системе не поддерживается": "restarting the panel is not supported on this system",
+"перезапуск уже выполняется": "a restart is already in progress"
 }

@@ -18,8 +18,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"corepanel/internal/dlnet"
@@ -50,6 +52,8 @@ type Server struct {
 	Kmods   *kmods.Manager
 	Updater *updater.Updater
 	Subs    *subs.Manager // подписки в ОЗУ; nil — режим не используется (тесты)
+
+	restarting atomic.Bool // перезапуск панели уже запрошен
 
 	key   []byte // ключ подписи сессий (хранится на диске — вход переживает перезапуск панели)
 	guard *guard // ограничитель подбора пароля root (вход и включение входа)
@@ -143,6 +147,7 @@ func (s *Server) Handler() http.Handler {
 	api("POST", "logout", s.logout, false)
 	api("POST", "auth", s.setAuth, true)
 	api("POST", "panel", s.panel, true)
+	api("POST", "panel/restart", s.panelRestart, true)
 	api("GET", "system", s.system, true)
 	api("GET", "settings", func(w http.ResponseWriter, r *http.Request) { ok(w, s.St.Get()) }, true)
 	api("PUT", "settings", s.putSettings, true)
@@ -533,6 +538,39 @@ func isLocalAddr(ip string) bool {
 	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast()
 }
 
+// bootID меняется при каждом запуске процесса: по нему интерфейс понимает, что панель перезапустилась.
+var bootID = strconv.FormatInt(time.Now().UnixNano(), 36)
+
+// restartDelay даёт ответу дойти до браузера до замены процесса.
+var restartDelay = 500 * time.Millisecond
+
+// panelRestart перезапускает саму панель. Работающее ядро не останавливается: новая панель подхватывает его.
+func (s *Server) panelRestart(w http.ResponseWriter, _ *http.Request) {
+	restart := s.Updater.Restart
+	switch {
+	case restart == nil || runtime.GOOS != "linux":
+		fail(w, 400, "перезапуск панели на этой системе не поддерживается")
+		return
+	case s.Updater.State().Job.Running:
+		fail(w, 409, "идёт обновление панели — дождитесь окончания")
+		return
+	case s.Inst.Job.Snapshot().Running:
+		fail(w, 409, "идёт установка ядра — дождитесь окончания")
+		return
+	case !s.restarting.CompareAndSwap(false, true):
+		fail(w, 409, "перезапуск уже выполняется")
+		return
+	}
+	s.Sup.Logs.Add("[panel] перезапуск панели по запросу из интерфейса")
+	ok(w, map[string]any{"boot": bootID})
+	time.AfterFunc(restartDelay, func() {
+		if err := restart(); err != nil {
+			s.restarting.Store(false)
+			s.Sup.Logs.Add("[panel] перезапустить панель не удалось: " + err.Error())
+		}
+	})
+}
+
 func (s *Server) panel(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Listen string }
 	if !decode(w, r, &in) {
@@ -578,7 +616,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	for _, c := range []string{model.CoreAmnezia} {
 		installed[c] = s.Inst.InstalledMB(c, set.Download)
 	}
-	ok(w, map[string]any{"panel_version": s.Version, "platform": s.Info, "cores": cores,
+	ok(w, map[string]any{"panel_version": s.Version, "boot": bootID, "platform": s.Info, "cores": cores,
 		"listen":  s.St.PanelInfo().Listen,
 		"storage": map[string]any{"dir": binDir, "free_mb": platform.FreeMB(binDir), "need_mb": map[string]int{model.CoreAmnezia: installer.NeedMB[model.CoreAmnezia]}, "installed_mb": installed}})
 }
