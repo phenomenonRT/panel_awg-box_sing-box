@@ -1,7 +1,6 @@
-import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, sel, chk, num, lines, toast, toastErr, confirmBox } from '../ui.js';
+import { apd, h, clear, pageHead, badge, note, field, fgrid, txt, sel, chk, num, lines, toast, toastErr, confirmBox, progressLine } from '../ui.js';
 import { get, post } from '../api.js';
 import * as st from '../state.js';
-import { pctRing } from '../rings.js';
 
 const S = st.S;
 const CORES = {
@@ -39,14 +38,14 @@ export default async function (root) {
     for (const [n, v] of marks.slice().sort((x, y) => x[1] - y[1])) {
       labels.append(h('span', { class: free >= v ? 'fit' : 'nofit' }, n + ' — ' + v + ' МБ'));
     }
-    // кольцо — сколько раздела уже занято
+    // шкала — сколько раздела уже занято
     const total = sg.total_mb || 0;
-    const ring = total > 0 && sg.free_mb != null ? pctRing((total - free) / total * 100, { size: 64, label: 'Занято' }) : null;
-    clear(meterBox).append(h('div', { class: 'meter row', style: 'gap:16px;flex-wrap:nowrap' }, ring,
-      h('div', { style: 'min-width:0' },
-        h('div', { class: 'meter-head' }, h('b', 'Свободно ' + (sg.free_mb == null ? '—' : free + ' МБ') + (ring ? ' из ' + total + ' МБ' : '')),
-          h('span', { class: 'mute small' }, 'Ядра ставятся в ', h('code', sg.dir || '—'), ' — каталог меняется ниже')),
-        labels)));
+    const known = total > 0 && sg.free_mb != null;
+    clear(meterBox).append(h('div', { class: 'meter' },
+      h('div', { class: 'meter-head' }, h('b', 'Свободно ' + (sg.free_mb == null ? '—' : free + ' МБ') + (known ? ' из ' + total + ' МБ' : '')),
+        h('span', { class: 'mute small' }, 'Ядра ставятся в ', h('code', sg.dir || '—'), ' — каталог меняется ниже')),
+      known ? progressLine((total - free) / total * 100, 'Занято') : null,
+      labels));
   }
 
   function draw() {
@@ -124,7 +123,8 @@ export default async function (root) {
     jobBox.append(h('div', { class: 'card' }, h('h2', 'Установка ' + st.coreName(j.core)),
       j.error ? note('err', j.error) : null,
       j.warning ? note('warn', j.warning) : null,
-      h('div', { class: 'row small', style: 'margin-bottom:2px' }, j.running ? h('span', { class: 'spin' }) : null, h('span', j.message || j.stage || ''), h('span', { class: 'grow' }), pctRing(j.percent || 0, { size: 52, label: 'Установка', tone: j.error ? 'var(--err)' : 'var(--accent)' }))));
+      h('div', { class: 'row small', style: 'margin-bottom:6px' }, j.running ? h('span', { class: 'spin' }) : null, h('span', j.message || j.stage || ''), h('span', { class: 'grow' }), h('span', Math.round(j.percent || 0) + '%')),
+      progressLine(j.percent, 'Установка')));
   }
 
   async function depLoad() {

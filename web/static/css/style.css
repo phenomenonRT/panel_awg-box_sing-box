@@ -583,3 +583,6 @@ button.lv-lr{cursor:pointer}button.lv-lr:hover,.lv-lr.on{background:var(--accent
 select{min-width:0;max-width:100%}
 .badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 .subtitle .badge{white-space:normal;overflow-wrap:anywhere;text-align:left;border-radius:10px}
+/* линейная шкала: ход загрузки и занятое место */
+.progress{height:10px;border-radius:5px;overflow:hidden;background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.progress>i{display:block;height:100%;background:var(--accent);transition:width .3s}
