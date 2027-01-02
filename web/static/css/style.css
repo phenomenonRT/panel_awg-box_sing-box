@@ -583,3 +583,7 @@ button.lv-lr{cursor:pointer}button.lv-lr:hover,.lv-lr.on{background:var(--accent
 select{min-width:0;max-width:100%}
 .badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 .subtitle .badge{white-space:normal;overflow-wrap:anywhere;text-align:left;border-radius:10px}
+/* свёрнутая карточка: заголовок как у обычной */
+.fold.gset>summary{display:flex;width:fit-content;color:var(--ink);font-size:15px;font-weight:700;margin-bottom:0}
+.fold.gset[open]>summary{margin-bottom:10px}
+.card>details.fold{margin-top:0}
