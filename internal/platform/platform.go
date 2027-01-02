@@ -251,9 +251,5 @@ func notes(in Info) []string {
 	if in.MemTotalMB > 0 && in.MemTotalMB < 128 {
 		n = append(n, "Мало оперативной памяти (<128 МБ): ядро будет работать, но избегайте больших наборов правил и режима fakeip с большим числом клиентов.")
 	}
-	switch in.OS {
-	case Keenetic:
-		n = append(n, "Keenetic: нужен компонент «Пакеты OPKG» с установленным Entware. Поддержка TUN и TPROXY зависит от модели и версии прошивки — при недоступности используйте режим redirect (iptables).")
-	}
 	return n
 }
