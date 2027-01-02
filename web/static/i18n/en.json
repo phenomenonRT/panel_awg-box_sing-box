@@ -2352,5 +2352,9 @@
 "Занято": "Used",
 "займёт": "takes",
 "займёт около": "takes about",
-"после установки останется свободно": "free after installation:"
+"после установки останется свободно": "free after installation:",
+"График скорости": "Speed graph",
+"загрузка": "download",
+"отдача": "upload",
+"пик": "peak"
 }
