@@ -19,6 +19,15 @@ func machine() string {
 	return string(b)
 }
 
+// TotalBytes возвращает размер раздела, где лежит path.
+func TotalBytes(path string) uint64 {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0
+	}
+	return uint64(st.Blocks) * uint64(st.Bsize)
+}
+
 // FreeBytes возвращает свободное место на разделе, где лежит path.
 func FreeBytes(path string) uint64 {
 	var st syscall.Statfs_t

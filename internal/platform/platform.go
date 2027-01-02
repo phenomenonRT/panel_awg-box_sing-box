@@ -154,6 +154,9 @@ func writable(dir string) bool {
 }
 
 // FreeMB — свободное место (МБ) на разделе, где лежит (или будет лежать) path.
+// TotalMB — размер раздела, где лежит (или будет лежать) path; 0 — неизвестно.
+func TotalMB(path string) int { return int(TotalBytes(nearestExisting(path)) / (1 << 20)) }
+
 func FreeMB(path string) int { return int(FreeBytes(nearestExisting(path)) / (1 << 20)) }
 
 func nearestExisting(p string) string {

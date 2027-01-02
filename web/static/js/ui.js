@@ -210,3 +210,9 @@ export async function copy(text) {
   try { document.execCommand('copy'); toast('Скопировано', 'ok', 1800); } catch (e) { toast('Не удалось скопировать', 'err'); }
   t.remove();
 }
+
+// progressLine — линейная шкала 0–100 % (ход загрузки, занятое место).
+export function progressLine(pct, label) {
+  const v = Math.round(Math.max(0, Math.min(100, Number(pct) || 0)));
+  return h('div', { class: 'progress', role: 'progressbar', title: label + ': ' + v + '%', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(v) }, h('i', { style: 'width:' + v + '%' }));
+}

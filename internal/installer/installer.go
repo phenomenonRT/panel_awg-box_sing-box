@@ -702,6 +702,9 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 		p.in.Job.set(func(j *Job) {
 			j.Percent = pct
 			j.Message = fmt.Sprintf("Скачано %.1f МБ", float64(p.done)/(1<<20))
+			if p.total > 0 {
+				j.Message = fmt.Sprintf("Скачано %.1f из %.1f МБ", float64(p.done)/(1<<20), float64(p.total)/(1<<20))
+			}
 		})
 	}
 	return len(b), nil
