@@ -2349,5 +2349,8 @@
 "идёт установка ядра — дождитесь окончания": "a core installation is in progress — wait for it to finish",
 "перезапуск панели на этой системе не поддерживается": "restarting the panel is not supported on this system",
 "перезапуск уже выполняется": "a restart is already in progress",
-"Занято": "Used"
+"Занято": "Used",
+"займёт": "takes",
+"займёт около": "takes about",
+"после установки останется свободно": "free after installation:"
 }

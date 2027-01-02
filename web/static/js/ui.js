@@ -212,7 +212,9 @@ export async function copy(text) {
 }
 
 // progressLine — линейная шкала 0–100 % (ход загрузки, занятое место).
-export function progressLine(pct, label) {
+// plan — ещё не занятая, но запланированная часть (светлая), в тех же процентах.
+export function progressLine(pct, label, plan) {
   const v = Math.round(Math.max(0, Math.min(100, Number(pct) || 0)));
-  return h('div', { class: 'progress', role: 'progressbar', title: label + ': ' + v + '%', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(v) }, h('i', { style: 'width:' + v + '%' }));
+  return h('div', { class: 'progress', role: 'progressbar', title: label + ': ' + v + '%', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(v) }, h('i', { style: 'width:' + v + '%' }),
+    plan > 0 ? h('i', { class: 'plan', style: 'width:' + Math.min(100 - v, plan).toFixed(2) + '%' }) : null);
 }

@@ -20,10 +20,13 @@ export default async function (root) {
   apd(root, pageHead('Компоненты', 'Ядро amnezia-box: установка, обновление и удаление'),
     h('div', { class: 'bay' }, meterBox, coreRows, depBox), jobBox);
 
+  // Размер файла последней версии в МБ по данным GitHub; 0 — пока не известен.
+  const realMB = (id) => ((latest[id] && latest[id].size) || 0) / 1048576;
+
   // Хватает ли места под установку: свободное место + размер уже стоящей копии (она заменится).
   function space(id) {
     const sg = (S.system && S.system.storage) || {};
-    const free = sg.free_mb, need = (sg.need_mb || {})[id] || 0;
+    const free = sg.free_mb, need = Math.ceil(realMB(id)) || (sg.need_mb || {})[id] || 0;
     if (free == null || !need) return { ok: true };
     const have = free + ((sg.installed_mb || {})[id] || 0);
     return { ok: free <= 0 || have >= need, free, need, dir: sg.dir };
@@ -33,7 +36,10 @@ export default async function (root) {
     const sg = (S.system && S.system.storage) || {};
     const need = sg.need_mb || {};
     const free = sg.free_mb == null ? 0 : sg.free_mb;
-    const marks = ORDER.map((id) => [CORES[id].name, need[id] || 0]).filter((m) => m[1] > 0);
+    const marks = ORDER.map((id) => [CORES[id].name, Math.ceil(realMB(id)) || need[id] || 0]).filter((m) => m[1] > 0);
+    // сколько добавит ещё не установленное ядро — светлая часть шкалы
+    const cores = (S.system && S.system.cores) || {};
+    const plan = ORDER.reduce((sum, id) => sum + ((cores[id] || {}).installed ? 0 : realMB(id) || need[id] || 0), 0);
     const labels = h('div', { class: 'meter-marks' });
     for (const [n, v] of marks.slice().sort((x, y) => x[1] - y[1])) {
       labels.append(h('span', { class: free >= v ? 'fit' : 'nofit' }, n + ' — ' + v + ' МБ'));
@@ -44,7 +50,7 @@ export default async function (root) {
     clear(meterBox).append(h('div', { class: 'meter' },
       h('div', { class: 'meter-head' }, h('b', 'Свободно ' + (sg.free_mb == null ? '—' : free + ' МБ') + (known ? ' из ' + total + ' МБ' : '')),
         h('span', { class: 'mute small' }, 'Ядра ставятся в ', h('code', sg.dir || '—'), ' — каталог меняется ниже')),
-      known ? progressLine((total - free) / total * 100, 'Занято') : null,
+      known ? progressLine((total - free) / total * 100, 'Занято', plan / total * 100) : null,
       labels));
   }
 
@@ -73,7 +79,9 @@ export default async function (root) {
           info.installed && lt && lt.known ? (lt.update ? badge('доступна v' + lt.latest, 'acc') : badge('последняя версия', 'ok')) : null,
           info.installed ? badge('установлено', 'ok') : badge('не установлено', 'warn')),
         h('div', { class: 'chips' }, c.chips.map((x) => h('span', x))),
-        h('div', { class: 'mod-meta mono small' }, info.installed ? [h('span', 'v' + (info.version || '?').replace(/^v/, '')), h('span', info.path), lt && lt.latest && !lt.known ? h('span', 'на GitHub: v' + lt.latest) : null] : [h('span', 'нужно около ' + (sp.need || '?') + ' МБ')]),
+        h('div', { class: 'mod-meta mono small' }, info.installed ? [h('span', 'v' + (info.version || '?').replace(/^v/, '')), h('span', info.path), lt && lt.latest && !lt.known ? h('span', 'на GitHub: v' + lt.latest) : null] : [
+          h('span', realMB(id) ? 'займёт ' + realMB(id).toFixed(1) + ' МБ' : 'займёт около ' + (sp.need || '?') + ' МБ'),
+          sp.free != null && sp.need && sp.free >= sp.need ? h('span', 'после установки останется свободно ' + Math.floor(sp.free - (realMB(id) || sp.need)) + ' МБ') : null]),
         (lack && !blocked) ? note('warn', 'Не хватает места в ' + (sp.dir || 'каталоге установки') + ': свободно ' + sp.free + ' МБ, нужно около ' + sp.need + ' МБ. Скачанный файл при нехватке места удаляется. Подключите накопитель и укажите каталог установки ниже' + (c.pkg ? ' либо поставьте ядро «Из пакетов системы».' : '.')) : null,
         h('div', { class: 'mod-act' }, btn, pkgBtn, info.installed ? delBtn : null)));
     }
@@ -84,7 +92,7 @@ export default async function (root) {
     try {
       const r = await post('api/core/remove', { core });
       toast('Удалено: ' + r.removed, 'ok');
-      await st.loadSystem(); draw();
+      await st.loadSystem(); draw(); loadLatest();
     } catch (e) { toastErr(e); }
   }
 
@@ -95,7 +103,7 @@ export default async function (root) {
   async function loadLatest() {
     const cores = (S.system && S.system.cores) || {};
     for (const id of ORDER) {
-      if (CORES[id].blocked || !(cores[id] || {}).installed) continue;
+      if (CORES[id].blocked) continue; // для неустановленного ядра нужен размер файла
       try { latest[id] = await get('api/core/latest?core=' + id); } catch (e) { delete latest[id]; }
     }
     if (alive) draw();

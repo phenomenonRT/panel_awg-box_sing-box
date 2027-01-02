@@ -445,6 +445,20 @@ func (in *Installer) resolve(ctx context.Context, c *http.Client, d model.Downlo
 	return out, nil
 }
 
+// AssetSize — размер файла ядра в релизе (байты); 0 — узнать не удалось. Файл amnezia-box — готовый
+// бинарник, поэтому столько он и займёт после установки.
+func (in *Installer) AssetSize(ctx context.Context, core, version string, d model.Download) int64 {
+	c, err := httpClient(d)
+	if err != nil || core != model.CoreAmnezia {
+		return 0
+	}
+	t, err := in.resolve(ctx, c, d, core, version)
+	if err != nil || len(t) == 0 {
+		return 0
+	}
+	return max(t[0].Size, 0)
+}
+
 // ---------- установка ----------
 
 // Start запускает установку с GitHub в фоне. Возвращает ошибку, если установка уже идёт.
