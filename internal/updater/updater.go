@@ -70,6 +70,8 @@ type Job struct {
 	Finished bool     `json:"finished"`
 	Error    string   `json:"error,omitempty"`
 	Output   []string `json:"output"`
+	Done     int64    `json:"done,omitempty"`  // скачано байт файла панели
+	Total    int64    `json:"total,omitempty"` // размер файла; 0 — сервер не сообщил
 }
 
 // State — то, что видит интерфейс.
@@ -175,7 +177,7 @@ func (u *Updater) State() State {
 	i := u.last
 	i.Current = u.Version
 	i.Channel = ChannelOf(u.Version)
-	return State{Info: i, Job: Job{Running: u.job.Running, Finished: u.job.Finished, Error: u.job.Error, Output: append([]string{}, u.job.Output...)}}
+	return State{Info: i, Job: Job{Running: u.job.Running, Finished: u.job.Finished, Error: u.job.Error, Output: append([]string{}, u.job.Output...), Done: u.job.Done, Total: u.job.Total}}
 }
 
 // Check запрашивает последний релиз.
@@ -296,6 +298,16 @@ func (u *Updater) add(l string) {
 	u.mu.Lock()
 	u.job.Output = append(u.job.Output, l)
 	u.mu.Unlock()
+}
+
+// downloadCounter учитывает скачанные байты, чтобы интерфейс показывал ход загрузки.
+type downloadCounter struct{ u *Updater }
+
+func (c downloadCounter) Write(b []byte) (int, error) {
+	c.u.mu.Lock()
+	c.u.job.Done += int64(len(b))
+	c.u.mu.Unlock()
+	return len(b), nil
 }
 
 func (u *Updater) finish(err error) {
@@ -433,7 +445,10 @@ func (u *Updater) run(assetURL, sumsURL, digest, ver string) error {
 			return fmt.Errorf("нельзя записать %s: %v", tmp, err)
 		}
 		h := sha256.New()
-		_, err = io.Copy(io.MultiWriter(f, h), resp.Body)
+		u.mu.Lock()
+		u.job.Done, u.job.Total = 0, max(resp.ContentLength, 0) // при переходе на другое зеркало счёт заново
+		u.mu.Unlock()
+		_, err = io.Copy(io.MultiWriter(f, h, downloadCounter{u}), resp.Body)
 		if err == nil {
 			err = f.Sync() // иначе после обрыва питания на месте панели может остаться пустой файл
 		}

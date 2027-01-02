@@ -618,7 +618,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	}
 	ok(w, map[string]any{"panel_version": s.Version, "boot": bootID, "platform": s.Info, "cores": cores,
 		"listen":  s.St.PanelInfo().Listen,
-		"storage": map[string]any{"dir": binDir, "free_mb": platform.FreeMB(binDir), "need_mb": map[string]int{model.CoreAmnezia: installer.NeedMB[model.CoreAmnezia]}, "installed_mb": installed}})
+		"storage": map[string]any{"dir": binDir, "free_mb": platform.FreeMB(binDir), "total_mb": platform.TotalMB(binDir), "need_mb": map[string]int{model.CoreAmnezia: installer.NeedMB[model.CoreAmnezia]}, "installed_mb": installed}})
 }
 
 func (s *Server) interfaces(w http.ResponseWriter, r *http.Request) {

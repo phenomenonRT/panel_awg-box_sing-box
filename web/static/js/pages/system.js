@@ -1,4 +1,5 @@
 import { apd, h, pageHead, field, pw, note, toast, toastErr, txt, confirmBox, chk, clear, help } from '../ui.js';
+import { pctRing } from '../rings.js';
 import { get, post } from '../api.js';
 import * as st from '../state.js';
 import { navHeads, setNavHeads } from '../navpref.js';
@@ -39,6 +40,7 @@ export default async function (root) {
   const updBox = h('div', { class: 'card' });
   let alive = true, updT = 0, applying = false, switching = false;
   const fmtTime = (t) => (t ? new Date(t * 1000).toLocaleString('ru-RU') : 'ещё не проверялось');
+  const mb = (n) => (n / 1048576).toFixed(1);
   async function switchChannel(target) {
     switching = true;
     drawUpd(S.update || {});
@@ -96,6 +98,9 @@ export default async function (root) {
         } }, u.target_channel && u.target_channel !== u.channel ? 'Установить ' + (u.target_channel === 'dev' ? 'dev-' : 'стабильную ') + 'версию v' + u.latest : 'Обновить до v' + u.latest) : null,
         u.page_url ? h('a', { class: 'btn ghost', href: u.page_url, target: '_blank', rel: 'noopener noreferrer' }, 'Что нового') : null),
       chk(S.settings.update, 'auto', 'Автообновление', 'Раз в несколько часов панель проверяет релизы на GitHub и сама ставит новую версию (ядро при этом ненадолго перезапускается). По умолчанию выключено. Сохраните настройки, чтобы изменение вступило в силу.'),
+      j.running && j.done ? h('div', { class: 'row small', style: 'margin-top:10px' }, h('span', { class: 'spin' }),
+        h('span', 'Скачано ' + mb(j.done) + (j.total ? ' из ' + mb(j.total) : '') + ' МБ'), h('span', { class: 'grow' }),
+        j.total ? pctRing(j.done / j.total * 100, { size: 52, label: 'Скачано', tone: 'var(--accent)' }) : null) : null,
       (j.running || (j.output && j.output.length)) ? h('pre', { class: 'mono', style: 'max-height:200px;overflow:auto;white-space:pre-wrap;margin-top:10px' }, (j.output || []).join('\n')) : null);
   }
   // после замены файла панель перезапускается: ждём, пока она снова ответит с новой версией
@@ -109,13 +114,14 @@ export default async function (root) {
         if (u.job && u.job.finished && u.job.error) { applying = false; drawUpd(u); return; }
         drawUpd(u);
       } catch (x) { /* панель перезапускается */ }
-      updT = setTimeout(tick, 1500);
+      updT = setTimeout(tick, 700);
     };
-    updT = setTimeout(tick, 1500);
+    updT = setTimeout(tick, 700);
   }
   get('api/update').then(async (u) => {
     if (!alive) return;
     drawUpd(u);
+    if (u.job && u.job.running) { applying = true; watch(u.current); } // загрузка уже идёт (например, автообновление)
     if (!u.checked_at && !(u.job && u.job.running)) { const c = await post('api/update/check'); if (alive) drawUpd(c); }
   }).catch(() => {});
 

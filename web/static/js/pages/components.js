@@ -39,10 +39,14 @@ export default async function (root) {
     for (const [n, v] of marks.slice().sort((x, y) => x[1] - y[1])) {
       labels.append(h('span', { class: free >= v ? 'fit' : 'nofit' }, n + ' — ' + v + ' МБ'));
     }
-    clear(meterBox).append(h('div', { class: 'meter' },
-      h('div', { class: 'meter-head' }, h('b', 'Свободно ' + (sg.free_mb == null ? '—' : free + ' МБ')),
-        h('span', { class: 'mute small' }, 'Ядра ставятся в ', h('code', sg.dir || '—'), ' — каталог меняется ниже')),
-      labels));
+    // кольцо — сколько раздела уже занято
+    const total = sg.total_mb || 0;
+    const ring = total > 0 && sg.free_mb != null ? pctRing((total - free) / total * 100, { size: 64, label: 'Занято' }) : null;
+    clear(meterBox).append(h('div', { class: 'meter row', style: 'gap:16px;flex-wrap:nowrap' }, ring,
+      h('div', { style: 'min-width:0' },
+        h('div', { class: 'meter-head' }, h('b', 'Свободно ' + (sg.free_mb == null ? '—' : free + ' МБ') + (ring ? ' из ' + total + ' МБ' : '')),
+          h('span', { class: 'mute small' }, 'Ядра ставятся в ', h('code', sg.dir || '—'), ' — каталог меняется ниже')),
+        labels)));
   }
 
   function draw() {
