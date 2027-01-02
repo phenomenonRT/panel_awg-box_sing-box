@@ -591,3 +591,12 @@ select{min-width:0;max-width:100%}
 .fold.gset>summary{display:flex;width:fit-content;color:var(--ink);font-size:15px;font-weight:700;margin-bottom:0}
 .fold.gset[open]>summary{margin-bottom:10px}
 .card>details.fold{margin-top:0}
+/* «Обзор»: «Сервис» и «Трафик» рядом, под ними график скорости */
+.dash-top{margin-bottom:14px;align-items:stretch}
+.spark{display:block;width:100%;height:150px}
+.spark polyline{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.spark .sp-down{stroke:var(--accent)}
+.spark .sp-up{stroke:var(--warn)}
+.spark .sp-area{fill:var(--accent);opacity:.12}
+.sp-key::before{content:"";display:inline-block;width:10px;height:3px;margin-right:6px;vertical-align:middle;background:var(--warn)}
+.sp-key.down::before{background:var(--accent)}

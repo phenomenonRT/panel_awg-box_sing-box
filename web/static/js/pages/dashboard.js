@@ -14,9 +14,10 @@ export default async function (root) {
 
   const svcBox = h('div', { class: 'card' });
   const pendBox = h('div');
+  const trafBox = h('div', { class: 'card', hidden: true }); // скорость и объём — справа от «Сервиса»
   const clashBox = h('div');
   apd(root, pageHead('Обзор', 'Состояние сервиса, трафик и подключения'), pendBox,
-    svcBox, clashBox);
+    h('div', { class: 'cols dash-top' }, svcBox, trafBox), clashBox);
 
   // ---- сервис ----
   async function act(kind, btn) {
@@ -57,14 +58,42 @@ export default async function (root) {
   const ui = {};
   function buildClash() {
     ui.up = h('div', { class: 'big' }, '—'); ui.down = h('div', { class: 'big' }, '—');
-    ui.tot = h('div', { class: 'small mute' });
+    ui.tot = h('div', { class: 'small mute', style: 'margin-top:12px' });
+    clear(trafBox).append(h('h2', 'Трафик'),
+      h('div', { class: 'row', style: 'gap:28px' }, h('div', h('div', { class: 'small mute' }, '↑ отдача'), ui.up), h('div', h('div', { class: 'small mute' }, '↓ загрузка'), ui.down)),
+      ui.tot);
+    trafBox.hidden = false;
+    // график скорости за последнюю минуту
+    const svg = svgEl('svg', { class: 'spark', viewBox: '0 0 ' + (POINTS - 1) + ' 40', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    ui.spArea = svgEl('polygon', { class: 'sp-area' });
+    ui.spDown = svgEl('polyline', { class: 'sp-down' });
+    ui.spUp = svgEl('polyline', { class: 'sp-up' });
+    svg.append(ui.spArea, ui.spDown, ui.spUp);
+    ui.peak = h('span', { class: 'small mute' });
+    const graph = h('div', { class: 'card' },
+      h('div', { class: 'row', style: 'gap:14px' }, h('h2', 'График скорости'), h('span', { class: 'small sp-key down' }, 'загрузка'), h('span', { class: 'small sp-key up' }, 'отдача'), h('span', { class: 'grow' }), ui.peak),
+      svg);
+    hist = [];
     ui.proxies = h('div', { class: 'card' }, h('h2', 'Выбор узла'), spinner());
     ui.conns = h('div');
-    clear(clashBox).append(
-      h('div', { class: 'card' }, h('h2', 'Трафик'),
-        h('div', { class: 'row', style: 'gap:28px' }, h('div', h('div', { class: 'small mute' }, '↑ отдача'), ui.up), h('div', h('div', { class: 'small mute' }, '↓ загрузка'), ui.down)),
-        ui.tot),
-      ui.proxies, ui.conns);
+    clear(clashBox).append(graph, ui.proxies, ui.conns);
+  }
+  const POINTS = 60; // ядро присылает скорость раз в секунду
+  let hist = [];
+  const svgEl = (tag, attrs) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    return el;
+  };
+  function drawGraph() {
+    const max = Math.max(1024, ...hist.map((p) => Math.max(p.up, p.down)));
+    const x0 = POINTS - hist.length; // новые точки появляются справа
+    const line = (k) => hist.map((p, i) => (x0 + i) + ',' + (39 - p[k] / max * 37).toFixed(2)).join(' ');
+    const down = line('down');
+    ui.spDown.setAttribute('points', down);
+    ui.spUp.setAttribute('points', line('up'));
+    ui.spArea.setAttribute('points', x0 + ',40 ' + down + ' ' + (POINTS - 1) + ',40');
+    ui.peak.textContent = 'пик ' + fmtBytes(Math.max(0, ...hist.map((p) => Math.max(p.up, p.down)))) + '/с';
   }
   async function startTraffic() {
     if (trafficStarted) return; trafficStarted = true;
@@ -72,6 +101,9 @@ export default async function (root) {
       await streamJSON('api/clash/traffic', (o) => {
         if (!alive || !ui.up) return;
         ui.up.textContent = fmtBytes(o.up) + '/с'; ui.down.textContent = fmtBytes(o.down) + '/с';
+        hist.push({ up: o.up || 0, down: o.down || 0 });
+        if (hist.length > POINTS) hist.shift();
+        drawGraph();
       }, ctl.signal);
     } catch (e) { /* ядро остановлено — ничего страшного */ }
     trafficStarted = false;
@@ -313,7 +345,7 @@ export default async function (root) {
   function drawOff() {
     const r = S.status && (S.status.state === 'error' || S.status.state === 'failed');
     clear(clashBox).append(note('', 'Ядро не запущено — график трафика, выбор узла и список подключений появятся после запуска.' + (r ? ' Подробности ошибки — в карточке «Сервис» и в разделе «Логи».' : '')));
-    clashOn = false; ui.up = null;
+    clashOn = false; ui.up = null; trafBox.hidden = true;
   }
   function syncClash() {
     const run = S.status && S.status.state === 'running';
