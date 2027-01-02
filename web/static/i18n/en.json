@@ -173,7 +173,6 @@
 "IP-адреса или подсети LAN (по одному в строке), чей трафик панель сама направит в интерфейс при запуске ядра и уберёт при остановке. Пусто — вы направляете трафик сами.": "LAN IP addresses or subnets (one per line) whose traffic the panel itself sends into the interface when the core starts and removes when it stops. Empty means you route the traffic yourself.",
 "JSON корректен": "JSON is valid",
 "JSON-объект, который глубоко сливается с итоговым конфигом sing-box (объекты объединяются, списки и значения заменяются). Позволяет использовать возможности, для которых нет полей в панели.": "A JSON object that is deep-merged into the final sing-box config (objects are merged, lists and values are replaced). Lets you use features that have no fields in the panel.",
-"Keenetic: нужен компонент «Пакеты OPKG» с установленным Entware. Поддержка TUN и TPROXY зависит от модели и версии прошивки — при недоступности используйте режим redirect (iptables).": "Keenetic: the \"OPKG packages\" component with Entware installed is required. TUN and TPROXY support depends on the model and firmware version — if unavailable, use redirect mode (iptables).",
 "LAN-интерфейс": "LAN interface",
 "LAN-интерфейсы (входящие, трафик с которых перехватывается)": "LAN interfaces (inbound; traffic from them is intercepted)",
 "Linux-интерфейс": "Linux interface",
