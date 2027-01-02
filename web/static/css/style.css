@@ -586,3 +586,7 @@ select{min-width:0;max-width:100%}
 /* линейная шкала: ход загрузки и занятое место */
 .progress{height:10px;border-radius:5px;overflow:hidden;background:color-mix(in srgb,var(--ink) 10%,transparent)}
 .progress>i{display:block;height:100%;background:var(--accent);transition:width .3s}
+/* свёрнутая карточка: заголовок как у обычной */
+.fold.gset>summary{display:flex;width:fit-content;color:var(--ink);font-size:15px;font-weight:700;margin-bottom:0}
+.fold.gset[open]>summary{margin-bottom:10px}
+.card>details.fold{margin-top:0}
