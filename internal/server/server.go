@@ -810,7 +810,8 @@ func (s *Server) coreLatest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	have := s.Inst.InstalledTag(core, dl)
-	ok(w, map[string]any{"latest": latest, "installed": have, "known": have != "", "update": have == "" || have != latest})
+	ok(w, map[string]any{"latest": latest, "installed": have, "known": have != "", "update": have == "" || have != latest,
+		"size": s.Inst.AssetSize(ctx, core, latest, dl)})
 }
 
 func (s *Server) coreRemove(w http.ResponseWriter, r *http.Request) {
